@@ -39,6 +39,7 @@ h1{font-size:22px;margin:0;letter-spacing:.06em}
 .tomb .m .fr{color:var(--fruit);font-weight:700}
 .tomb.hid .ph,.tomb.hid .tx{filter:blur(9px);opacity:.6}
 .mini .tomb .ph{aspect-ratio:4/3}
+.seed{margin:26px 0 0;font-size:12px;color:var(--sub);line-height:1.8}
 .empty{color:var(--sub);font-size:13px;text-align:center;padding:40px 0}
 /* 下の操作 */
 .bury{position:fixed;right:max(16px,env(safe-area-inset-right));bottom:max(18px,env(safe-area-inset-bottom));border:0;border-radius:99px;background:var(--earth);color:#fff;font-weight:700;font-size:15px;padding:13px 20px;box-shadow:0 4px 14px rgba(0,0,0,.25);cursor:pointer;z-index:5}
@@ -100,6 +101,7 @@ textarea.in{resize:none;height:4.6em;line-height:1.5}
   <p class="lead">眠っているものを埋めて、だれかの手で生まれ変わらせる場所。<br>埋めたものはだれでも使えて、使われた記録は消えずに残ります。<span class="net" id="net"></span></p>
   <section class="meet" id="meet" hidden></section>
   <div class="grid" id="grid"></div>
+  <p class="seed">テスト版だけ：<button class="hb" style="margin:0" data-act="seed">試しの棺を入れる</button><br>いくつか埋めて、お参りし、生まれ変わらせた形を入れます（テスト版の目印で中継に置くので、本番には混ざりません）。</p>
 </main>
 <button class="bury" id="bury" data-act="bury">＋ 埋める</button>
 <div class="pick" id="pick" hidden></div>
@@ -390,6 +392,7 @@ document.addEventListener("click", async e => {
   else if (a === "pray") pray(id);
   else if (a === "use") { if (!picked.includes(id)) picked.push(id); if (picked.length > PMAX) picked.shift(); close(); drawPick(); dirty = true; draw(); toast("選びました。ほかにも選ぶか、下のボタンで生まれ変わらせます"); }
   else if (a === "hide") { if (S.hide[id]) delete S.hide[id]; else S.hide[id] = 1; LS.set("hide", S.hide); dirty = true; draw(); openTomb(id, true); }
+  else if (a === "seed") seedDemo();
   else if (a === "unpick") { picked = []; dirty = true; draw(); }
   else if (a === "reborn") openForm(picked.slice());
   else if (a === "meet") { picked = ($("meet").dataset.pair || "").split(",").filter(x => items.has(x)); openForm(picked.slice()); }
@@ -400,6 +403,36 @@ document.addEventListener("change", async e => {
   if (e.target.id !== "ff" || !form) return; const f = e.target.files && e.target.files[0]; if (!f) return;
   try { form.img = await shrink(f); const im = $("fimg"); im.src = form.img; im.hidden = false; } catch (x) { toast("この画像は使えませんでした"); }
 });
+
+// ---------- テスト版だけ：試しの棺 ----------
+// 絵は端末の中で描く。かぎは試しのために毎回新しく作る（あなたのかぎは使わない）
+function demoImg(c1, c2, draw) { const c = document.createElement("canvas"); c.width = c.height = 320; const x = c.getContext("2d"); const g = x.createLinearGradient(0, 0, 0, 320); g.addColorStop(0, c1); g.addColorStop(1, c2); x.fillStyle = g; x.fillRect(0, 0, 320, 320); x.fillStyle = "rgba(255,255,255,.9)"; x.strokeStyle = "rgba(255,255,255,.9)"; x.lineWidth = 10; x.lineCap = "round"; draw(x); return c.toDataURL("image/jpeg", .8); }
+const DEMO = [
+  {k: "game", w: "途中で止まったリズムゲーム。曲は全部できてた", c: ["#e76f51", "#6d2e46"], d: x => { for (let i = 0; i < 5; i++) { x.beginPath(); x.arc(70 + i * 45, 170 + Math.sin(i) * 50, 16, 0, 7); x.fill(); } }, h: 5},
+  {k: "app", w: "3年使った家計簿アプリ。もう更新しない", c: ["#2a9d8f", "#264653"], d: x => { for (let i = 0; i < 4; i++) x.fillRect(70 + i * 50, 240 - (i + 1) * 35, 32, (i + 1) * 35); }, h: 6},
+  {k: "music", w: "サビだけできた夏の曲", c: ["#f4a261", "#e9c46a"], d: x => { x.beginPath(); x.arc(160, 150, 60, 0, 7); x.fill(); x.fillRect(205, 60, 10, 100); }, h: 4},
+  {k: "art", w: "描きかけの町の地図", c: ["#8ab17d", "#476f46"], d: x => { x.beginPath(); x.moveTo(40, 260); x.lineTo(120, 120); x.lineTo(200, 200); x.lineTo(280, 70); x.stroke(); }, h: 3},
+  {k: "text", w: "だれも読まなかった短い童話", c: ["#b5838d", "#6d6875"], d: x => { x.fillRect(90, 80, 140, 170); x.fillStyle = "#6d6875"; for (let i = 0; i < 5; i++) x.fillRect(110, 105 + i * 28, 100, 8); }, h: 2},
+  {k: "app", w: "天気で色が変わる時計", c: ["#90e0ef", "#0077b6"], d: x => { x.beginPath(); x.arc(160, 160, 80, 0, 7); x.stroke(); x.beginPath(); x.moveTo(160, 160); x.lineTo(160, 105); x.moveTo(160, 160); x.lineTo(205, 175); x.stroke(); }, h: 1},
+  {k: "game", w: "3人で遊ぶはずだったすごろく", c: ["#ffb4a2", "#e5989b"], d: x => { for (let i = 0; i < 6; i++) x.fillRect(40 + i * 42, 140 + (i % 2) * 40, 32, 32); }, h: 1},
+  {k: "etc", w: "あいうえおチャット（ひとつの話をつなぐチャット）", c: ["#cdb4db", "#7b6d8d"], l: "https://nndahedeyo.github.io/aiueo/", d: x => { x.font = "bold 120px sans-serif"; x.textAlign = "center"; x.fillText("あ", 160, 205); }, h: 1}
+];
+async function seedDemo() {
+  if (LS.get("seeded", 0)) return toast("試しの棺は、もう入れてあります");
+  LS.set("seeded", 1); toast("試しの棺を入れています…");
+  const keys = Array.from({length: 7}, () => Sig.newKey()), t0 = now() - 86400 * 9, ids = [];
+  const put = async (sk, at, kind, content, tags) => { const ev = await Sig.signEvent({kind, created_at: at, tags: [["t", NS], ...tags], content}, sk); await take(ev, true); publish(ev); return ev.id; };
+  for (let i = 0; i < DEMO.length; i++) { const d = DEMO[i]; ids.push(await put(keys[i % 7], t0 + i * 3600 * 7, KB, JSON.stringify({v: 1, kind: d.k, word: d.w, link: d.l || "", img: demoImg(d.c[0], d.c[1], d.d), from: []}), [])); }
+  const born = async (ki, at, kind, word, from, c, dr, link) => put(keys[ki], at, KB, JSON.stringify({v: 1, kind, word, link: link || "", img: demoImg(c[0], c[1], dr), from}), from.map(id => ["e", id]));
+  const c1 = await born(3, t0 + 86400 * 4, "game", "リズムに乗って家計簿をつけるゲーム", [ids[0], ids[1]], ["#e76f51", "#264653"], x => { for (let i = 0; i < 4; i++) { x.fillRect(70 + i * 50, 240 - (i + 1) * 30, 30, (i + 1) * 30); x.beginPath(); x.arc(85 + i * 50, 70 + (i % 2) * 20, 13, 0, 7); x.fill(); } });
+  const c2 = await born(4, t0 + 86400 * 5, "music", "地図の町で流れる夏の曲", [ids[2], ids[3]], ["#f4a261", "#476f46"], x => { x.beginPath(); x.moveTo(40, 260); x.lineTo(160, 120); x.lineTo(280, 220); x.stroke(); x.beginPath(); x.arc(160, 110, 30, 0, 7); x.fill(); });
+  const c3 = await born(5, t0 + 86400 * 7, "app", "家計簿ゲームのテーマ曲つき版", [c1, c2], ["#e9c46a", "#264653"], x => { x.beginPath(); x.arc(160, 160, 70, 0, 7); x.fill(); x.fillStyle = "#264653"; x.fillRect(130, 130, 60, 60); });
+  const c4 = await born(6, t0 + 86400 * 8, "text", "時計の色で書く日記", [ids[5]], ["#90e0ef", "#b5838d"], x => { x.beginPath(); x.arc(160, 160, 70, 0, 7); x.stroke(); x.fillRect(110, 230, 100, 10); });
+  const pray = async (target, n) => { for (let i = 0; i < n; i++) await put(Sig.newKey(), now() - 3600 * (i + 1), KO, "", [["e", target]]); };   // お参りは、試しの別の人たちから
+  for (let i = 0; i < DEMO.length; i++) await pray(ids[i], DEMO[i].h);
+  await pray(c1, 4); await pray(c2, 2); await pray(c3, 3); await pray(c4, 1);
+  dirty = true; draw(); toast("試しの棺を入れました");
+}
 
 // ---------- はじめ ----------
 (async () => {

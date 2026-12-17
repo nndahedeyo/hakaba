@@ -126,6 +126,16 @@ fs.writeFileSync("/tmp/hk_red.png", png(400, 300, [200, 40, 40])); fs.writeFileS
   await B.click(`#grid [data-open="${a1}"]`); await B.click('[data-act="hide"]'); await B.click('[data-act="close"]');
   check("✕ かくすと、自分の画面でぼける（場所はそのまま）", await B.evaluate(id => document.querySelector(`#grid [data-open="${id}"]`).classList.contains("hid"), a1));
   check("かくしても、ほかの人の画面は変わらない", await A.evaluate(id => !document.querySelector(`#grid [data-open="${id}"]`).classList.contains("hid"), a1));
+  // テスト版だけ：試しの棺
+  if (P === "test/") {
+    const E = await dev("E"); await E.click('[data-act="first"]'); const n0 = await E.evaluate(() => window.__hakaba.items.size);
+    await E.click('[data-act="seed"]');
+    check("試しの棺を入れると、12の棺（生まれ変わり4つ・孫1つ）が入る", await until(() => E.evaluate(n0 => { const h = window.__hakaba; return h.items.size === n0 + 12 && [...h.items.values()].some(it => it.word === "家計簿ゲームのテーマ曲つき版" && h.parentsOf(it).length === 2 && h.parentsOf(it).every(p => h.parentsOf(p).length === 2)); }, n0), 20000));
+    check("試しのお参りで木が育ち、元に還った分も出る", await E.evaluate(() => { const h = window.__hakaba; h.grow(); const it = [...h.items.values()].find(x => x.word.startsWith("途中で止まったリズムゲーム")); const g = h.G().get(it.id); return g.own === 5 && g.inflow > 0; }));
+    check("ほかの端末にも届く", await until(() => A.evaluate(() => [...window.__hakaba.items.values()].some(it => it.word === "時計の色で書く日記")), 15000));
+    await E.click('[data-act="seed"]');
+    check("2回押しても、二重には入れない", /もう入れてあります/.test(await E.textContent("#toast")));
+  }
   // 外に送らない
   const leaked = outside.filter(u => !/example\.com|youtube-nocookie\.com/.test(u));
   check("押したリンク以外、外のサイトには何も読み込まない", leaked.length === 0, leaked.join(" "));
