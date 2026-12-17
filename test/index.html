@@ -1,0 +1,415 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src https:; frame-src https:; connect-src wss:; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="no-referrer">
+<title>はかば（テスト版）</title>
+<meta name="description" content="眠っているものを埋めて、だれかの手で生まれ変わらせる場所。">
+<style>
+:root{--bg:#f2efe8;--card:#fbf9f4;--ink:#2b2a26;--sub:#77736a;--line:#ddd7cb;--moss:#4d6b46;--mossD:#3b5536;--earth:#8a6a4a;--fruit:#c0533a;--stone:#bfb8aa;--maru:"Hiragino Maru Gothic ProN","Rounded Mplus 1c","Zen Maru Gothic",system-ui,sans-serif;color-scheme:light}
+@media (prefers-color-scheme:dark){:root{--bg:#191a17;--card:#23241f;--ink:#ece8de;--sub:#a39f94;--line:#3a3b34;--moss:#8fb084;--mossD:#a9c89d;--earth:#c09a74;--fruit:#e07a5f;--stone:#55554d;color-scheme:dark}}
+*{box-sizing:border-box}
+html,body{margin:0;background:var(--bg);color:var(--ink);font-family:var(--maru);-webkit-text-size-adjust:100%}
+button{font-family:inherit;color:inherit}
+main{max-width:720px;margin:0 auto;padding:max(14px,env(safe-area-inset-top)) max(14px,env(safe-area-inset-right)) 120px max(14px,env(safe-area-inset-left))}
+header{display:flex;align-items:center;gap:10px}
+h1{font-size:22px;margin:0;letter-spacing:.06em}
+.tb{font-size:10px;color:#fff;background:var(--earth);border-radius:99px;padding:2px 7px;vertical-align:3px;letter-spacing:0}
+.hb{margin-left:auto;border:1px solid var(--line);background:var(--card);border-radius:99px;padding:5px 12px;font-size:12.5px;cursor:pointer}
+.lead{color:var(--sub);font-size:13px;margin:4px 0 14px;line-height:1.6}
+.net{font-size:11px;color:var(--sub)}
+/* めぐりあわせ */
+.meet{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:10px 12px 12px;margin-bottom:16px}
+.meet h2{font-size:12.5px;margin:0 0 8px;color:var(--sub);font-weight:700}
+.meet .two{display:grid;grid-template-columns:1fr auto 1fr;gap:8px;align-items:center}
+.meet .plus{color:var(--sub);font-size:18px}
+.meet .go{margin-top:10px;width:100%;border:0;border-radius:12px;background:var(--moss);color:#fff;font-weight:700;padding:9px;cursor:pointer}
+/* 墓地 */
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px}
+.tomb{position:relative;background:var(--card);border:1px solid var(--line);border-radius:18px 18px 10px 10px;overflow:hidden;cursor:pointer;text-align:left;padding:0;display:flex;flex-direction:column;min-width:0}
+.tomb.sel{outline:3px solid var(--moss);outline-offset:-3px}
+.tomb .ph{aspect-ratio:1;background:var(--stone) center/cover no-repeat;display:grid;place-items:center;font-size:34px;color:#fff;position:relative}
+.tomb .plant{position:absolute;left:6px;bottom:4px;width:46px;height:46px;filter:drop-shadow(0 1px 2px rgba(0,0,0,.35))}
+.tomb .crest{position:absolute;right:6px;top:6px;width:26px;height:26px;filter:drop-shadow(0 1px 2px rgba(0,0,0,.4))}
+.tomb .tx{padding:7px 9px 8px;min-width:0}
+.tomb .w{font-size:13px;font-weight:700;line-height:1.35;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;word-break:break-word}
+.tomb .m{font-size:10.5px;color:var(--sub);margin-top:3px;display:flex;gap:6px;flex-wrap:wrap}
+.tomb .m .fr{color:var(--fruit);font-weight:700}
+.tomb.hid .ph,.tomb.hid .tx{filter:blur(9px);opacity:.6}
+.mini .tomb .ph{aspect-ratio:4/3}
+.empty{color:var(--sub);font-size:13px;text-align:center;padding:40px 0}
+/* 下の操作 */
+.bury{position:fixed;right:max(16px,env(safe-area-inset-right));bottom:max(18px,env(safe-area-inset-bottom));border:0;border-radius:99px;background:var(--earth);color:#fff;font-weight:700;font-size:15px;padding:13px 20px;box-shadow:0 4px 14px rgba(0,0,0,.25);cursor:pointer;z-index:5}
+.pick{position:fixed;left:0;right:0;bottom:0;background:var(--card);border-top:1px solid var(--line);padding:10px max(14px,env(safe-area-inset-left)) max(12px,env(safe-area-inset-bottom));display:flex;align-items:center;gap:8px;z-index:6}
+.pick .ch{display:flex;gap:6px;overflow-x:auto;flex:1;min-width:0}
+.pick .ch span{flex:none;font-size:12px;background:var(--bg);border:1px solid var(--line);border-radius:99px;padding:3px 9px;max-width:9em;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pick button{flex:none;border:0;border-radius:99px;padding:9px 14px;font-weight:700;cursor:pointer}
+.pick .rb{background:var(--moss);color:#fff}.pick .rb:disabled{opacity:.45}
+.pick .no{background:none;color:var(--sub)}
+/* 下から出る画面 */
+.sheet{position:fixed;inset:0;background:rgba(0,0,0,.45);display:flex;align-items:flex-end;justify-content:center;z-index:10}
+.sheet[hidden]{display:none}
+.sh{background:var(--card);width:100%;max-width:640px;max-height:92vh;overflow:auto;border-radius:20px 20px 0 0;padding:16px max(16px,env(safe-area-inset-right)) max(20px,env(safe-area-inset-bottom)) max(16px,env(safe-area-inset-left))}
+.sh h2{font-size:17px;margin:0 0 10px}
+.x{float:right;border:0;background:none;font-size:22px;color:var(--sub);cursor:pointer;line-height:1}
+.dimg{width:100%;aspect-ratio:1;max-height:46vh;object-fit:cover;border-radius:14px;background:var(--stone);display:block}
+.drow{display:flex;align-items:center;gap:10px;margin:10px 0}
+.drow .crest{width:40px;height:40px;flex:none}
+.dw{font-size:16px;font-weight:700;line-height:1.5;word-break:break-word}
+.dm{font-size:12px;color:var(--sub)}
+.grow{background:var(--bg);border-radius:12px;padding:10px 12px;font-size:12.5px;line-height:1.7;margin:10px 0}
+.grow b{font-size:15px}
+.btns{display:flex;gap:8px;flex-wrap:wrap;margin:12px 0}
+.btn{border:1px solid var(--line);background:var(--card);border-radius:99px;padding:9px 15px;font-weight:700;font-size:13.5px;cursor:pointer}
+a.btn{text-decoration:none;color:inherit;display:inline-block}
+.btn.pri{background:var(--moss);border-color:var(--moss);color:#fff}
+.btn.on{background:var(--fruit);border-color:var(--fruit);color:#fff}
+.btn:disabled{opacity:.5}
+.play{margin:8px 0}
+.play audio,.play video{width:100%;border-radius:10px}
+.play iframe{width:100%;aspect-ratio:16/10;border:1px solid var(--line);border-radius:10px;background:#000}
+.play .note{font-size:11px;color:var(--sub);margin:4px 0}
+.lk{font-size:12px;color:var(--sub);word-break:break-all}
+.lin h3{font-size:13px;margin:14px 0 6px}
+.lin .grid{grid-template-columns:repeat(auto-fill,minmax(110px,1fr))}
+/* 埋める */
+label.f{display:block;font-size:12.5px;color:var(--sub);margin:12px 0 5px;font-weight:700}
+.in{width:100%;border:1.5px solid var(--line);border-radius:12px;background:var(--bg);color:var(--ink);font-family:inherit;font-size:16px;padding:9px 12px;outline:none}
+.in:focus{border-color:var(--moss)}
+textarea.in{resize:none;height:4.6em;line-height:1.5}
+.kinds{display:flex;flex-wrap:wrap;gap:6px}
+.kinds button{border:1.5px solid var(--line);background:var(--bg);border-radius:99px;padding:6px 12px;font-size:13px;cursor:pointer;font-weight:700;color:var(--sub)}
+.kinds button[aria-pressed="true"]{background:var(--moss);border-color:var(--moss);color:#fff}
+.pickimg{display:flex;align-items:center;gap:10px}
+.pickimg img{width:72px;height:72px;border-radius:12px;object-fit:cover;background:var(--stone)}
+.cau{font-size:12px;line-height:1.7;color:var(--sub);background:var(--bg);border-radius:12px;padding:10px 12px 10px 26px;margin:14px 0 0}
+.cau b{color:var(--ink)}
+.par{display:flex;gap:6px;flex-wrap:wrap}
+.par span{font-size:12px;background:var(--bg);border:1px solid var(--line);border-radius:99px;padding:3px 9px}
+.info p{font-size:13.5px;line-height:1.8;margin:6px 0}
+.info h3{font-size:14px;margin:16px 0 4px}
+.toast{position:fixed;left:50%;bottom:90px;transform:translateX(-50%);background:var(--ink);color:var(--bg);font-size:13px;padding:9px 16px;border-radius:99px;opacity:0;transition:opacity .2s;pointer-events:none;z-index:20;max-width:90vw;text-align:center}
+.toast.on{opacity:1}
+</style>
+</head>
+<body>
+<main>
+  <header><h1>はかば <span class="tb">テスト版</span></h1><button class="hb" data-act="info">しくみ</button></header>
+  <p class="lead">眠っているものを埋めて、だれかの手で生まれ変わらせる場所。<br>埋めたものはだれでも使えて、使われた記録は消えずに残ります。<span class="net" id="net"></span></p>
+  <section class="meet" id="meet" hidden></section>
+  <div class="grid" id="grid"></div>
+</main>
+<button class="bury" id="bury" data-act="bury">＋ 埋める</button>
+<div class="pick" id="pick" hidden></div>
+<div class="sheet" id="sheet" hidden></div>
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+<script src="../sig.js"></script>
+<script>
+"use strict";
+// はかば：眠っているものを埋め、だれかの手で生まれ変わらせる。登録なし・運営なし・中継（Nostr）だけ。
+// 棺（4150）とお参り（4151）を、署名して中継に置く。生まれたものの紋・系譜・木の育ちは、どの端末でも同じ決まりで記録から計算する。
+const T = window.HAKABA_TEST || {};
+const NS = "hakaba-test";                       // テスト版の目印（本番と混ざらない）
+const KB = 4150, KO = 4151;                     // 棺・お参り
+const RELAYS = ["wss://relay.damus.io", "wss://nos.lol", "wss://relay.primal.net"];
+const KINDS = [["app", "アプリ"], ["game", "ゲーム"], ["music", "曲"], ["art", "絵・写真"], ["text", "文"], ["etc", "そのほか"]];
+const KN = Object.fromEntries(KINDS), KICON = {app: "▦", game: "◆", music: "♪", art: "▣", text: "文", etc: "○"};
+const WMAX = 120, LMAX = 500, IMAX = 60000, PMAX = 8;
+const STAGES = [[0, "種"], [1, "芽"], [3, "若木"], [8, "木"], [20, "大樹"]];
+const ISSUES = "https://github.com/nndahedeyo/hakaba/issues";
+const $ = id => document.getElementById(id);
+const esc = s => String(s == null ? "" : s).replace(/[&<>"']/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"})[c]);
+const now = () => Math.floor(Date.now() / 1000);
+const HEX = /^[0-9a-f]{64}$/;
+const STRIP = /[\u0000-\u0008\u000b-\u001f\u007f\u200b-\u200f\u202a-\u202e\u2060-\u2064\u2066-\u2069\ufeff]/g;   // 見えない文字・向きを変える文字は外す
+
+// ---------- 手元の記録 ----------
+const LS = {get(k, d) { try { const v = localStorage.getItem(NS + "." + k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } }, set(k, v) { try { localStorage.setItem(NS + "." + k, JSON.stringify(v)); } catch (e) {} }};
+let SK = LS.get("sk", null); if (!SK || !HEX.test(SK)) { SK = Sig.newKey(); LS.set("sk", SK); }   // この端末だけの、名前のないかぎ（外には出さない）
+const ME = Sig.hex(Sig.pubkey(Sig.unhex(SK)));
+const S = {hide: LS.get("hide", {}), seen: LS.get("seen", 0), out: LS.get("out", [])};   // かくした棺・注意を読んだか・まだ届いていない自分の記録
+let db = null;
+function idb() { return new Promise(ok => { try { const o = indexedDB.open(NS, 1); o.onupgradeneeded = () => o.result.createObjectStore("ev"); o.onsuccess = () => { db = o.result; ok(); }; o.onerror = () => ok(); } catch (e) { ok(); } }); }
+function keep(ev) { if (!db) return; try { db.transaction("ev", "readwrite").objectStore("ev").put(ev, ev.id); } catch (e) {} }
+function loadAll() { return new Promise(ok => { if (!db) return ok([]); try { const r = db.transaction("ev").objectStore("ev").getAll(); r.onsuccess = () => ok(r.result || []); r.onerror = () => ok([]); } catch (e) { ok([]); } }); }
+
+// ---------- 記録を読む ----------
+const items = new Map(), prays = new Map(), seen = new Set();   // 棺・お参り（棺ごとに、お参りした人と時刻）
+function parseBury(ev) {
+  let o; try { o = JSON.parse(ev.content); } catch (e) { return null; }
+  if (!o || o.v !== 1 || !KN[o.kind]) return null;
+  const word = String(o.word || "").replace(STRIP, "").trim(); if (!word || word.length > WMAX) return null;
+  const link = String(o.link || "").trim(); if (link && (link.length > LMAX || !/^https?:\/\/[^\s<>"']+$/i.test(link))) return null;
+  const img = String(o.img || ""); if (img && (img.length > IMAX || !/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(img))) return null;
+  const from = Array.isArray(o.from) ? [...new Set(o.from.filter(x => typeof x === "string" && HEX.test(x) && x !== ev.id))].slice(0, PMAX) : [];
+  return {id: ev.id, pk: ev.pubkey, at: ev.created_at, kind: o.kind, word, link, img, from};
+}
+async function take(ev, mine) {
+  if (!ev || typeof ev.id !== "string" || seen.has(ev.id)) return false;
+  if (ev.kind !== KB && ev.kind !== KO) return false;
+  if (!(ev.tags || []).some(t => t[0] === "t" && t[1] === NS)) return false;
+  if (ev.created_at > now() + 600) return false;
+  if (!mine && !(await Sig.verifyEvent(ev))) return false;   // 署名を確かめる（書き換えられた記録は使わない）
+  seen.add(ev.id);
+  if (ev.kind === KB) { const it = parseBury(ev); if (!it) return false; items.set(it.id, it); }
+  else { const e = (ev.tags || []).find(t => t[0] === "e"); if (!e || !HEX.test(e[1])) return false; const m = prays.get(e[1]) || new Map(); if (!m.has(ev.pubkey) || m.get(ev.pubkey) > ev.created_at) m.set(ev.pubkey, ev.created_at); prays.set(e[1], m); }
+  keep(ev); dirty = true; return true;
+}
+
+// ---------- 系譜と育ち（どの端末でも同じ計算） ----------
+// 親：生まれたものより前に埋められていた棺だけを親とみなす（あとから書き足した親や、輪になる系譜は数えない）
+const parentsOf = it => it.from.map(id => items.get(id)).filter(p => p && p.at < it.at);
+function kidsOf(id) { const out = []; for (const it of items.values()) if (parentsOf(it).some(p => p.id === id)) out.push(it); return out.sort((a, b) => b.at - a.at); }
+// 自分のお参り：1人1回。埋めた人自身のお参りは数えない
+const ownPray = it => { const m = prays.get(it.id); if (!m) return 0; let n = 0; for (const pk of m.keys()) if (pk !== it.pk) n++; return n; };
+// 育ち：自分のお参り ＋ 子孫から還ってくる分。生まれたものの育ちの半分が、親に等しく分かれて流れる（孫からはさらに半分）
+let G = new Map();
+function grow() {
+  G = new Map(); const order = [...items.values()].sort((a, b) => b.at - a.at || (a.id < b.id ? 1 : -1));   // 子（あとから生まれた）から先に数える
+  const back = new Map();
+  for (const it of order) {
+    const own = ownPray(it), inflow = back.get(it.id) || 0, total = own + inflow;
+    G.set(it.id, {own, inflow, total});
+    const ps = parentsOf(it); for (const p of ps) back.set(p.id, (back.get(p.id) || 0) + total / 2 / ps.length);
+  }
+}
+const stageOf = t => { let s = STAGES[0]; for (const x of STAGES) if (t >= x[0]) s = x; return s; };
+const fmt = n => (Math.round(n * 100) / 100).toString();
+function depth(it, seenIds = new Set()) { if (seenIds.has(it.id)) return 0; seenIds.add(it.id); const ps = parentsOf(it); return ps.length ? 1 + Math.max(...ps.map(p => depth(p, seenIds))) : 0; }
+
+// ---------- 近さ（ひとこと・種類・系譜。端末の中だけで数える） ----------
+const grams = new Map();
+function gramsOf(it) { if (grams.has(it.id)) return grams.get(it.id); const s = it.word.normalize("NFKC").toLowerCase().replace(/\s+/g, ""), g = new Set(); for (let i = 0; i < s.length - 1; i++) g.add(s.slice(i, i + 2)); if (s.length === 1) g.add(s); grams.set(it.id, g); return g; }
+function related(a, b) { const pa = a.from, pb = b.from; return pa.includes(b.id) || pb.includes(a.id) || pa.some(x => pb.includes(x)); }
+function sim(a, b) { const ga = gramsOf(a), gb = gramsOf(b); let n = 0; for (const x of ga) if (gb.has(x)) n++; const j = n ? n / (ga.size + gb.size - n) : 0; return (a.kind === b.kind ? 1 : 0) + 3 * j + (related(a, b) ? 2 : 0); }
+function layout(list) {   // 新しいものから始めて、いちばん近いものを順にとなりへ置く
+  const rest = list.slice(), out = []; if (!rest.length) return out;
+  let cur = rest.shift(); out.push(cur);
+  while (rest.length) { let bi = 0, bs = -1; for (let i = 0; i < rest.length; i++) { const v = sim(cur, rest[i]); if (v > bs) { bs = v; bi = i; } } cur = rest.splice(bi, 1)[0]; out.push(cur); }
+  return out;
+}
+
+// ---------- 絵：木と紋 ----------
+function plantSVG(total, fruits) {
+  const st = stageOf(total)[1], m = "var(--moss)";
+  let g = `<rect x="16" y="40" width="14" height="5" rx="2" fill="#7a6650"/>`;   // 土
+  if (st === "種") g += `<ellipse cx="23" cy="39" rx="4" ry="3" fill="#a07a4f"/>`;
+  else if (st === "芽") g += `<path d="M23 40v-9" stroke="${m}" stroke-width="2.4" stroke-linecap="round"/><path d="M23 33c-5 0-7-3-7-6 4 0 7 2 7 6zM23 31c4 0 6-3 6-6-4 0-6 2-6 6z" fill="${m}"/>`;
+  else { const h = st === "若木" ? 18 : st === "木" ? 24 : 28, r = st === "若木" ? 8 : st === "木" ? 12 : 15; g += `<path d="M23 41v-${h}" stroke="#7a5b3c" stroke-width="${st === "大樹" ? 4 : 3}" stroke-linecap="round"/><circle cx="23" cy="${40 - h}" r="${r}" fill="${m}"/>`; if (st === "大樹") g += `<circle cx="13" cy="${44 - h}" r="8" fill="${m}"/><circle cx="33" cy="${44 - h}" r="8" fill="${m}"/>`; }
+  const n = Math.min(fruits, 7); for (let i = 0; i < n; i++) { const a = (i / Math.max(n, 1)) * Math.PI * 2 + .4, cy = st === "種" || st === "芽" ? 24 : 40 - (st === "若木" ? 18 : st === "木" ? 24 : 28); g += `<circle cx="${(23 + Math.cos(a) * (st === "種" || st === "芽" ? 6 : 9)).toFixed(1)}" cy="${(cy + Math.sin(a) * 6).toFixed(1)}" r="2.6" fill="var(--fruit)" stroke="#fff" stroke-width=".7"/>`; }
+  return `<svg class="plant" viewBox="0 0 46 46" aria-hidden="true">${g}</svg>`;
+}
+const colors = new Map();
+function hue(id) { return parseInt(id.slice(0, 6), 16) % 360; }
+function colorOf(it) { return colors.get(it.id) || `hsl(${hue(it.id)} 45% 55%)`; }
+function sampleColor(it) {   // 画像の平均の色あいを、紋の色にする（鮮やかさは見分けやすく整える。端末の中だけで計算）
+  if (!it.img || colors.has(it.id)) return; colors.set(it.id, `hsl(${hue(it.id)} 45% 55%)`);
+  const im = new Image(); im.onload = () => { try { const c = document.createElement("canvas"); c.width = c.height = 8; const x = c.getContext("2d"); x.drawImage(im, 0, 0, 8, 8); const d = x.getImageData(0, 0, 8, 8).data; let r = 0, g = 0, b = 0; for (let i = 0; i < d.length; i += 4) { r += d[i]; g += d[i + 1]; b += d[i + 2]; } r /= 64 * 255; g /= 64 * 255; b /= 64 * 255; const mx = Math.max(r, g, b), mn = Math.min(r, g, b), d0 = mx - mn; let h = 0; if (d0) h = mx === r ? ((g - b) / d0 + 6) % 6 : mx === g ? (b - r) / d0 + 2 : (r - g) / d0 + 4;
+        colors.set(it.id, d0 < .04 ? `hsl(${hue(it.id)} 35% 52%)` : `hsl(${Math.round(h * 60)} 62% ${Math.round(Math.min(.62, Math.max(.42, (mx + mn) / 2)) * 100)}%)`); dirty = true; } catch (e) {} }; im.src = it.img;
+}
+function crestSVG(it, cls = "crest") {   // 紋：親の色を受け継いで、親の数だけ分かれる。代を重ねるほど輪が増える。作った人には選べない
+  const ps = parentsOf(it); if (!ps.length) return "";
+  ps.forEach(sampleColor); const n = ps.length, d = Math.min(depth(it), 4); let g = "";
+  if (n === 1) g += `<circle cx="20" cy="20" r="13" fill="${colorOf(ps[0])}"/>`;
+  else ps.forEach((p, i) => { const a0 = i / n * Math.PI * 2 - Math.PI / 2, a1 = (i + 1) / n * Math.PI * 2 - Math.PI / 2; g += `<path d="M20 20L${(20 + 13 * Math.cos(a0)).toFixed(2)} ${(20 + 13 * Math.sin(a0)).toFixed(2)}A13 13 0 ${a1 - a0 > Math.PI ? 1 : 0} 1 ${(20 + 13 * Math.cos(a1)).toFixed(2)} ${(20 + 13 * Math.sin(a1)).toFixed(2)}Z" fill="${colorOf(p)}"/>`; });
+  for (let i = 0; i < d; i++) g += `<circle cx="20" cy="20" r="${15 + i * 1.6}" fill="none" stroke="#fff" stroke-width=".9" opacity=".9"/>`;
+  return `<svg class="${cls}" viewBox="0 0 40 40" role="img" aria-label="紋：${n}つの元から生まれた"><circle cx="20" cy="20" r="${16 + d * 1.6}" fill="rgba(0,0,0,.35)"/>${g}<circle cx="20" cy="20" r="13" fill="none" stroke="#fff" stroke-width="1.4"/></svg>`;
+}
+
+// ---------- 墓地を描く ----------
+let dirty = true, picked = [], seed = Math.floor(Date.now() / 600000);
+const visible = () => [...items.values()];
+function tombHTML(it, mini) {
+  const g = G.get(it.id) || {total: 0}, kids = kidsOf(it.id).length, hid = S.hide[it.id];
+  return `<button class="tomb${picked.includes(it.id) ? " sel" : ""}${hid ? " hid" : ""}" data-open="${it.id}" aria-label="${esc(it.word)}（${esc(KN[it.kind])}・${stageOf(g.total)[1]}${kids ? "・実" + kids : ""}）">
+    <div class="ph" ${it.img ? `style="background-image:url('${it.img}')"` : `style="background-color:hsl(${hue(it.id)} 18% 62%)"`}>${it.img ? "" : KICON[it.kind]}${plantSVG(g.total, kids)}${crestSVG(it)}</div>
+    <div class="tx"><div class="w">${esc(it.word)}</div>${mini ? "" : `<div class="m"><span>${esc(KN[it.kind])}</span><span>${dateOf(it.at)}</span>${kids ? `<span class="fr">実 ${kids}</span>` : ""}</div>`}</div></button>`;
+}
+const dateOf = t => { const d = new Date(t * 1000); return `${d.getFullYear()}.${d.getMonth() + 1}.${d.getDate()}`; };
+function draw() {
+  if (!dirty) return; dirty = false; grow();
+  const list = layout(visible().sort((a, b) => b.at - a.at).slice(0, 400));
+  $("grid").innerHTML = list.length ? list.map(it => tombHTML(it)).join("") : `<p class="empty">まだ、だれも眠っていません。<br>「＋ 埋める」から、最初のひとつを。</p>`;
+  drawMeet(list); drawPick();
+  if (!$("sheet").hidden && $("sheet").dataset.cur) openTomb($("sheet").dataset.cur, true);
+}
+function drawMeet(list) {   // めぐりあわせ：種類のちがう、遠い2つをときどき並べて見せる（10分ごとに変わる）
+  const el = $("meet"), ok = list.filter(it => !S.hide[it.id]);
+  if (ok.length < 2) { el.hidden = true; return; }
+  let r = seed; const rnd = () => (r = (r * 1103515245 + 12345) % 2147483648) / 2147483648;
+  let best = null, bs = 1e9; for (let k = 0; k < 24; k++) { const a = ok[Math.floor(rnd() * ok.length)], b = ok[Math.floor(rnd() * ok.length)]; if (a === b) continue; const v = sim(a, b) + (a.kind === b.kind ? 2 : 0); if (v < bs) { bs = v; best = [a, b]; } }
+  if (!best) { el.hidden = true; return; }
+  el.hidden = false; el.dataset.pair = best.map(x => x.id).join(",");
+  el.innerHTML = `<h2>めぐりあわせ：この2つから、何が生まれる？</h2><div class="two mini">${tombHTML(best[0], true)}<span class="plus">＋</span>${tombHTML(best[1], true)}</div><button class="go" data-act="meet">この2つで生まれ変わらせる</button>`;
+}
+function drawPick() {
+  const el = $("pick"); picked = picked.filter(id => items.has(id));
+  el.hidden = !picked.length; $("bury").hidden = !!picked.length;
+  if (!picked.length) return;
+  el.innerHTML = `<div class="ch">${picked.map(id => `<span>${esc(items.get(id).word)}</span>`).join("")}</div><button class="no" data-act="unpick">やめる</button><button class="rb" data-act="reborn" ${picked.length ? "" : "disabled"}>${picked.length}つから生まれ変わらせる</button>`;
+}
+
+// ---------- 棺を開く ----------
+function playHTML(link) {
+  if (!link) return "";
+  let u; try { u = new URL(link); } catch (e) { return ""; }
+  const path = u.pathname.toLowerCase(), safe = esc(u.href);
+  if (/\.(mp3|m4a|aac|wav|ogg|oga|opus|flac)$/.test(path)) return `<div class="play"><audio controls preload="none" src="${safe}"></audio></div>`;
+  if (/\.(mp4|webm|mov|m4v)$/.test(path)) return `<div class="play"><video controls playsinline preload="none" src="${safe}"></video></div>`;
+  let yt = null; if (/(^|\.)youtube\.com$/.test(u.hostname)) yt = u.searchParams.get("v") || (path.match(/^\/(shorts|embed)\/([\w-]{6,})/) || [])[2]; if (u.hostname === "youtu.be") yt = path.slice(1).split("/")[0];
+  if (yt && /^[\w-]{6,20}$/.test(yt)) return `<div class="play" data-yt="${esc(yt)}"><button class="btn pri" data-act="yt">▶ ここで再生</button><p class="note">押すと YouTube の再生画面を読み込みます（押すまで、外には何も送りません）。</p></div>`;
+  return `<div class="play" data-web="${safe}"><div class="btns" style="margin:0"><button class="btn pri" data-act="web">ここで開く</button><a class="btn" href="${safe}" target="_blank" rel="noopener noreferrer">別の画面で開く</a></div><p class="note">「ここで開く」は囲いの中で動かします（はかばの記録には触れられません）。開けないサイトは「別の画面で開く」から。</p></div>`;
+}
+function openTomb(id, keepScroll) {
+  const it = items.get(id); if (!it) return;
+  const sh = $("sheet"), y = keepScroll && sh.firstElementChild ? sh.firstElementChild.scrollTop : 0, g = G.get(id) || {own: 0, inflow: 0, total: 0}, ps = parentsOf(it), ks = kidsOf(id), st = stageOf(g.total)[1];
+  const prayed = (prays.get(id) || new Map()).has(ME), mine = it.pk === ME, hid = S.hide[id], playing = sh.dataset.cur === id && sh.querySelector(".play iframe");
+  if (playing && keepScroll) return;   // 再生中は描き直さない
+  sh.dataset.cur = id; sh.hidden = false;
+  sh.innerHTML = `<div class="sh" role="dialog" aria-label="${esc(it.word)}"><button class="x" data-act="close" aria-label="閉じる">×</button>
+    ${it.img ? `<img class="dimg" src="${it.img}" alt="">` : ""}
+    <div class="drow">${crestSVG(it)}<div><div class="dw">${esc(it.word)}</div><div class="dm">${esc(KN[it.kind])}・${dateOf(it.at)} に埋葬${mine ? "・あなたが埋めた" : ""}</div></div></div>
+    ${playHTML(it.link)}${it.link ? `<div class="lk">${esc(it.link)}</div>` : ""}
+    <div class="grow"><b>${st}</b>（育ち ${fmt(g.total)}）<br>お参り ${g.own}${g.inflow ? `／ここから生まれたものから還ってきた分 ${fmt(g.inflow)}` : ""}${ks.length ? `<br><span style="color:var(--fruit);font-weight:700">実 ${ks.length}</span>：ここから ${ks.length} つ生まれました` : ""}</div>
+    <div class="btns">
+      <button class="btn ${prayed ? "on" : ""}" data-act="pray" ${prayed || mine ? "disabled" : ""}>${prayed ? "お参りしました" : mine ? "自分の棺です" : "🙏 お参り"}</button>
+      <button class="btn pri" data-act="use">${picked.includes(id) ? "選んでいます" : "これを使う"}</button>
+      <button class="btn" data-act="hide">${hid ? "かくすのをやめる" : "✕ かくす"}</button>
+    </div>
+    ${ps.length ? `<div class="lin"><h3>元になったもの（${ps.length}）</h3><div class="grid mini">${ps.map(p => tombHTML(p, true)).join("")}</div></div>` : ""}
+    ${ks.length ? `<div class="lin"><h3>ここから生まれたもの（実 ${ks.length}）</h3><div class="grid mini">${ks.map(k => tombHTML(k, true)).join("")}</div></div>` : ""}
+  </div>`;
+  if (y) sh.firstElementChild.scrollTop = y;
+}
+
+// ---------- 埋める・生まれ変わらせる ----------
+let form = null;
+function openForm(from) {
+  form = {from: from || [], kind: "", img: ""};
+  const sh = $("sheet"); sh.dataset.cur = ""; sh.hidden = false;
+  const ps = form.from.map(id => items.get(id)).filter(Boolean);
+  sh.innerHTML = `<div class="sh" role="dialog" aria-label="${ps.length ? "生まれ変わらせる" : "埋める"}"><button class="x" data-act="close" aria-label="閉じる">×</button>
+    <h2>${ps.length ? "生まれ変わらせる" : "埋める"}</h2>
+    ${ps.length ? `<div class="par">元になるもの：${ps.map(p => `<span>${esc(p.word)}</span>`).join("")}</div>` : ""}
+    <label class="f">種類</label><div class="kinds">${KINDS.map(([k, n]) => `<button type="button" data-kind="${k}" aria-pressed="false">${n}</button>`).join("")}</div>
+    <label class="f" for="fw">ひとこと（${WMAX}字まで）</label><textarea class="in" id="fw" maxlength="${WMAX}" placeholder="${ps.length ? "どう生まれ変わったか" : "どんなものか・なぜ眠らせるのか"}"></textarea>
+    <label class="f" for="fl">リンク（なくてもよい）</label><input class="in" id="fl" type="url" inputmode="url" maxlength="${LMAX}" placeholder="https://…（曲・動画・アプリなどの場所）">
+    <label class="f">画像（なくてもよい）</label><div class="pickimg"><img id="fimg" alt="" hidden><label class="btn">画像を選ぶ<input id="ff" type="file" accept="image/*" hidden></label></div>
+    <ul class="cau">
+      <li><b>自分で作ったものか、使ってよいと許されているものだけ</b>を${ps.length ? "生まれ変わらせて" : "埋めて"}ください。</li>
+      <li>${ps.length ? "生まれたもの" : "埋めたもの"}は、<b>だれでも使える</b>素材になります。使われた記録は消えずに残り、元の木に実がなります。</li>
+      <li>一度置いた記録は、あとから消せません。名前や住所など、個人のことは書かないでください。</li>
+    </ul>
+    <div class="btns"><button class="btn pri" data-act="save" id="fsave">${ps.length ? "生まれ変わらせる" : "埋める"}</button></div>
+  </div>`;
+}
+function shrink(file) {   // 画像は小さくして（いちばん長い辺 320）、中継に載る大きさにする
+  return new Promise((ok, ng) => { const im = new Image(), u = URL.createObjectURL(file); im.onload = () => { URL.revokeObjectURL(u); const k = Math.min(1, 320 / Math.max(im.width, im.height)), c = document.createElement("canvas"); c.width = Math.max(1, Math.round(im.width * k)); c.height = Math.max(1, Math.round(im.height * k)); c.getContext("2d").drawImage(im, 0, 0, c.width, c.height); let q = .8, s = c.toDataURL("image/jpeg", q); while (s.length > IMAX && q > .3) { q -= .1; s = c.toDataURL("image/jpeg", q); } s.length <= IMAX ? ok(s) : ng(new Error("big")); }; im.onerror = () => { URL.revokeObjectURL(u); ng(new Error("img")); }; im.src = u; });
+}
+async function save() {
+  const word = $("fw").value.replace(STRIP, "").trim(), link = $("fl").value.trim();
+  if (!form.kind) return toast("種類を選んでください");
+  if (!word) return toast("ひとことを書いてください");
+  if (link && !/^https?:\/\/[^\s<>"']+$/i.test(link)) return toast("リンクは https:// から始まる形で入れてください");
+  const o = {v: 1, kind: form.kind, word, link, img: form.img, from: form.from};
+  const tags = [["t", NS], ...form.from.map(id => ["e", id])];
+  const ev = await Sig.signEvent({kind: KB, tags, content: JSON.stringify(o)}, SK);
+  if (!parseBury(ev)) return toast("入れたものを確かめてください");
+  await take(ev, true); publish(ev);
+  const was = form.from.length; picked = []; form = null; close(); draw();
+  toast(was ? "生まれ変わりました。元の木に実がなります" : "埋めました。お参りされると育ちます");
+}
+async function pray(id) {
+  const it = items.get(id); if (!it || it.pk === ME || (prays.get(id) || new Map()).has(ME)) return;
+  const ev = await Sig.signEvent({kind: KO, tags: [["t", NS], ["e", id]], content: ""}, SK);
+  await take(ev, true); publish(ev); draw(); openTomb(id, true); toast("お参りしました");
+}
+
+// ---------- 中継 ----------
+const net = {ws: [], up: 0}, pages = new Map();
+function connect() { RELAYS.forEach((u, i) => dial(i, u, 0)); }
+function dial(i, url, fails) {
+  let ws; try { ws = new WebSocket(url); } catch (e) { return; }
+  net.ws[i] = ws; ws.ok = false;
+  const count = () => { net.up = net.ws.filter(w => w && w.ok).length; showNet(); };
+  ws.onopen = () => { ws.ok = true; fails = 0; count(); ws.send(JSON.stringify(["REQ", "all", {kinds: [KB, KO], "#t": [NS], limit: 500}])); ws.pg = {n: 0, got: 0, min: now() + 1}; for (const e of S.out) ws.send(JSON.stringify(["EVENT", e])); };
+  ws.onmessage = async m => {
+    let d; try { d = JSON.parse(m.data); } catch (e) { return; }
+    if (d[0] === "EVENT" && d[2]) { if (d[1] === "all" || d[1] === "pg") { ws.pg.got++; ws.pg.min = Math.min(ws.pg.min, d[2].created_at || ws.pg.min); } await take(d[2]); later(); }
+    else if (d[0] === "EOSE" && (d[1] === "all" || d[1] === "pg")) { if (d[1] === "pg") ws.send(JSON.stringify(["CLOSE", "pg"])); if (ws.pg.got >= 400 && ws.pg.n < 20) { ws.pg.n++; ws.pg.got = 0; ws.send(JSON.stringify(["REQ", "pg", {kinds: [KB, KO], "#t": [NS], until: ws.pg.min - 1, limit: 500}])); } }   // 古いものも、ページを分けて読む
+    else if (d[0] === "OK" && d[2] === true) { const n = S.out.length; S.out = S.out.filter(e => e.id !== d[1]); if (S.out.length !== n) { LS.set("out", S.out); showNet(); } }
+  };
+  ws.onclose = () => { ws.ok = false; count(); if (net.ws[i] === ws) setTimeout(() => dial(i, url, fails + 1), Math.min(60, 2 ** (fails + 1)) * 1000); };
+}
+function publish(ev) { S.out.push(ev); LS.set("out", S.out); const s = JSON.stringify(["EVENT", ev]); for (const w of net.ws) if (w && w.ok) try { w.send(s); } catch (e) {} showNet(); }   // どこかの中継が受け取るまで手元に残して、つながるたびに送り直す
+function showNet() { $("net").textContent = net.up ? (S.out.length ? `　送っています（${S.out.length}）` : "") : "　中継につないでいます…"; }
+let lt = 0; function later() { clearTimeout(lt); lt = setTimeout(draw, 120); }
+
+// ---------- 注意・しくみ ----------
+const CAUTION = `<ul class="cau">
+  <li><b>18歳未満の人は使わないでください。</b></li>
+  <li><b>自分で作ったものか、使ってよいと許されているものだけ</b>を埋めてください。ほかの人の曲や作品を埋めると、権利の問題になります。</li>
+  <li>埋めたもの・生まれたものは<b>だれでも使える</b>素材です。使われた記録は消えずに残ります。</li>
+  <li><b>一度置いた記録は、だれにも消せません</b>（自分にも、このアプリにも）。記録は中継に残ります。名前や住所など、個人のことは書かないでください。</li>
+  <li>外のリンクは、押したときだけ読み込みます。読み込んだ先には、あなたのネットの住所（IP）が伝わります。</li>
+  <li>見たくない棺は「✕ かくす」で、自分の画面ではぼかせます。</li>
+  <li><b>違法なものや、人を傷つける使い方が目立つようになったときは、このアプリの公開をやめることがあります。</b>そのときも、記録は中継に残ります。</li>
+  <li>知らせたいことは <a href="${ISSUES}" target="_blank" rel="noopener noreferrer">GitHub の Issues</a> へ（個別の返事はしません。知らせとして受け取ります）。</li>
+</ul>`;
+function openInfo(first) {
+  const sh = $("sheet"); sh.dataset.cur = ""; sh.hidden = false;
+  sh.innerHTML = `<div class="sh info" role="dialog" aria-label="${first ? "はじめに" : "しくみ"}">${first ? "" : `<button class="x" data-act="close" aria-label="閉じる">×</button>`}
+    <h2>${first ? "はかばへ、ようこそ" : "しくみ"}</h2>
+    <p>眠っているもの（アプリ、ゲーム、曲、絵、文、なんでも）を埋めて、だれかの手で生まれ変わらせる場所です。登録はいりません。運営もいません。</p>
+    ${first ? "" : `<h3>埋める</h3><p>種類・ひとこと・リンク・画像を入れるだけ。埋葬日は自動で刻まれます。曲や動画のファイルのリンクは、その場で再生できます。</p>
+    <h3>お参りと、木の育ち</h3><p>いいと思った棺に手を合わせると、種が育ちます（種 → 芽 → 若木 → 木 → 大樹）。お参りは1人1つの棺に1回。自分の棺へのお参りは数えません。</p>
+    <h3>生まれ変わらせる</h3><p>気になる棺を「これを使う」で2つ以上（1つでも）選んで、生まれたもの（自分のアプリ・作品・絵・文など）を入れます。完成していなくてもかまいません。</p>
+    <h3>元が確かに残る：紋と系譜</h3><p>生まれたものには、元の棺の色を受け継いだ「紋」がつきます。元の数だけ分かれ、代を重ねるほど輪が増えます。作った人には選べず、消せません。元をたどれば、どこまでもさかのぼれます。</p>
+    <h3>元に還る：実と育ち</h3><p>生まれたものの育ちの半分は、元の棺に等しく分かれて流れます（孫からはさらに半分）。生まれたものが愛されるほど、元の木も育ち、実がなります。お参りの数と、還ってきた分は分けて記録します。</p>
+    <h3>近さ</h3><p>ひとことの言葉・種類・系譜が近いものほど、となりに並びます。計算はこの端末の中だけでして、外には送りません。「めぐりあわせ」には、ときどき遠い2つが並びます。</p>`}
+    <h3>${first ? "使う前に" : "気をつけること"}</h3>${CAUTION}
+    ${first ? `<div class="btns"><button class="btn pri" data-act="first">わかりました</button></div>` : ""}
+  </div>`;
+}
+function close() { const sh = $("sheet"); sh.hidden = true; sh.innerHTML = ""; sh.dataset.cur = ""; form = null; }
+let tt = 0; function toast(s) { const t = $("toast"); t.textContent = s; t.classList.add("on"); clearTimeout(tt); tt = setTimeout(() => t.classList.remove("on"), 2600); }
+
+// ---------- 操作 ----------
+document.addEventListener("click", async e => {
+  const k = e.target.closest("[data-kind]"); if (k && form) { form.kind = k.dataset.kind; document.querySelectorAll("[data-kind]").forEach(b => b.setAttribute("aria-pressed", String(b === k))); return; }
+  const op = e.target.closest("[data-open]"); if (op && !e.target.closest("[data-act]")) { openTomb(op.dataset.open); return; }
+  const b = e.target.closest("[data-act]"); if (!b) { if (e.target === $("sheet") && S.seen) close(); return; }
+  const a = b.dataset.act, id = $("sheet").dataset.cur;
+  if (a === "close") close();
+  else if (a === "info") openInfo(false);
+  else if (a === "first") { S.seen = Date.now(); LS.set("seen", S.seen); close(); }
+  else if (a === "bury") openForm([]);
+  else if (a === "save") { b.disabled = true; try { await save(); } finally { b.disabled = false; } }
+  else if (a === "pray") pray(id);
+  else if (a === "use") { if (!picked.includes(id)) picked.push(id); if (picked.length > PMAX) picked.shift(); close(); drawPick(); dirty = true; draw(); toast("選びました。ほかにも選ぶか、下のボタンで生まれ変わらせます"); }
+  else if (a === "hide") { if (S.hide[id]) delete S.hide[id]; else S.hide[id] = 1; LS.set("hide", S.hide); dirty = true; draw(); openTomb(id, true); }
+  else if (a === "unpick") { picked = []; dirty = true; draw(); }
+  else if (a === "reborn") openForm(picked.slice());
+  else if (a === "meet") { picked = ($("meet").dataset.pair || "").split(",").filter(x => items.has(x)); openForm(picked.slice()); }
+  else if (a === "yt") { const p = b.closest(".play"); p.innerHTML = `<iframe src="https://www.youtube-nocookie.com/embed/${encodeURIComponent(p.dataset.yt)}?autoplay=1" allow="autoplay; encrypted-media; picture-in-picture" allowfullscreen referrerpolicy="no-referrer" title="再生"></iframe>`; }
+  else if (a === "web") { const p = b.closest(".play"); const f = document.createElement("iframe"); f.setAttribute("sandbox", "allow-scripts allow-forms allow-pointer-lock allow-popups"); f.referrerPolicy = "no-referrer"; f.title = "囲いの中で開いたページ"; f.src = p.dataset.web; b.remove(); p.querySelector(".note").remove(); p.appendChild(f); }   // 「別の画面で開く」は残す
+});
+document.addEventListener("change", async e => {
+  if (e.target.id !== "ff" || !form) return; const f = e.target.files && e.target.files[0]; if (!f) return;
+  try { form.img = await shrink(f); const im = $("fimg"); im.src = form.img; im.hidden = false; } catch (x) { toast("この画像は使えませんでした"); }
+});
+
+// ---------- はじめ ----------
+(async () => {
+  await idb(); for (const ev of await loadAll()) await take(ev, true);   // 手元の記録（前に確かめたもの）
+  for (const ev of S.out) await take(ev, true);
+  draw(); showNet(); connect();
+  if (!S.seen) openInfo(true);
+  setInterval(() => { const s = Math.floor(Date.now() / 600000); if (s !== seed) { seed = s; dirty = true; draw(); } }, 30000);
+})();
+window.__hakaba = {items, prays, G: () => G, grow, net, S, ME, sim, layout, parentsOf, kidsOf, draw: () => { dirty = true; draw(); }};
+</script>
+</body>
+</html>
