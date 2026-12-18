@@ -354,8 +354,9 @@ async function alignTake(R) {
   if (L < 0) { const s = +LS.get("lat", 0); L = Math.round((s > 0 && s < .6 ? s : (AC.outputLatency || 0) + (AC.baseLatency || 0) + .01) * sr); how = s > 0 ? "前に測ったずれ" : "端末のずれ"; }
   let x = y.subarray(Math.min(L, n - 1)), red = 0;
   if (ref && how === "聞こえた音") { const r = await cancelLong(x, ref, sr); if (r) { x = r.x; red = r.red; } }
-  window.__lastTake = {L, z: Math.round(z * 10) / 10, how, red: Math.round(red * 10) / 10, sr, raw: window.__T ? y.subarray(Math.min(L, n - 1)) : null};   // 試験で、どう合わせたかを確かめる
-  return {pcm: x, sr, d: Math.max(.5, Math.round(x.length / sr * 10) / 10), k: 0, base: R.base, how, red};
+  const q = quiet(x, sr); x = q.x;
+  window.__lastTake = {L, gate: Math.round(q.db * 10) / 10, z: Math.round(z * 10) / 10, how, red: Math.round(red * 10) / 10, sr, raw: window.__T ? y.subarray(Math.min(L, n - 1)) : null};   // 試験で、どう合わせたかを確かめる
+  return {pcm: x, sr, d: Math.max(.5, Math.round(x.length / sr * 10) / 10), k: 0, base: R.base, how, red, gate: q.db};
 }
 // 音の計算（端末の中だけ）
 const FT = {};
@@ -406,6 +407,17 @@ async function cancelLong(x, ref, sr) {   // 長い録音は12秒ずつ見積も
     for (let i = 0; i < y.length; i++) { const f = s && i < O ? i / O : 1; out[s + i] = out[s + i] * (1 - f) + y[i] * f; } if (end === x.length) break; }
   for (let i = 0; i < x.length; i++) { e0 += x[i] * x[i]; e1 += out[i] * out[i]; }
   return e1 < e0 ? {x: out, red: 10 * Math.log10(e0 / Math.max(e1, 1e-20))} : null;
+}
+function quiet(x, sr) {   // 声や音の入っていないところだけ、雑音を下げる（鳴っているところには触れない）
+  const F = Math.round(.01 * sr), nf = Math.floor(x.length / F); if (nf < 20) return {x, db: 0};
+  const e = new Float64Array(nf); for (let f = 0; f < nf; f++) { let v = 0; for (let i = f * F; i < f * F + F; i++) v += x[i] * x[i]; e[f] = Math.sqrt(v / F); }
+  const srt = [...e].sort((a, b) => a - b), floor = srt[Math.floor(nf * .15)] + 1e-9, thr = Math.max(floor * 3.2, 1e-4);
+  if (srt[Math.floor(nf * .99)] < thr) return {x, db: 0};   // どこも鳴っていない録音は、そのまま
+  const on = new Uint8Array(nf), HOLD = 20, LOOK = 2; let h = 0;   // 鳴り終わりは 0.2秒待ち、鳴り始めは 0.02秒早めに開く
+  for (let f = 0; f < nf; f++) { if (e[f] > thr) h = HOLD; else if (h > 0) h--; if (h > 0) for (let k = Math.max(0, f - LOOK); k <= f; k++) on[k] = 1; }
+  const G = 10 ** (-30 / 20), up = 1 / (.005 * sr), dn = 1 / (.08 * sr), y = new Float32Array(x.length); let g = 1, ein = 0, eout = 0;
+  for (let i = 0; i < x.length; i++) { const f = Math.min(nf - 1, Math.floor(i / F)), t = on[f] ? 1 : G; g = t > g ? Math.min(t, g + up) : Math.max(t, g - dn * (1 - G)); y[i] = x[i] * g; if (!on[f]) { ein += x[i] * x[i]; eout += y[i] * y[i]; } }
+  return {x: y, db: ein > 0 ? 10 * Math.log10(ein / Math.max(eout, 1e-20)) : 0};
 }
 const shift = (x, k) => k > 0 ? (() => { const o = new Float32Array(x.length + k); o.set(x, k); return o; })() : k < 0 ? x.subarray(-k) : x;
 async function packTake(t) {   // 置く形にする：Opus（WebM）で小さく。使えない端末は WAV
@@ -509,7 +521,7 @@ function openThing(id, keepScroll) {
 }
 function drawCmp() {   // 重ねる：ひとこと・録音・画像・リンク。送ると、このものに重なる
   const el = $("cmp"); if (!el) return; const R = recState;
-  const t = draft.snd, att = [t ? `<span>♪ 録音 ${secOf(t.d)}</span><button data-act="playdraft" aria-label="もとと合わせて聞く">▶</button>${t.pcm ? `<button data-act="nudge" data-k="-10" aria-label="早める">‹</button><button data-act="nudge" data-k="10" aria-label="遅らせる">›</button>` : ""}<button data-act="dropsnd" aria-label="録音をやめる">✕</button>${t.pcm ? `<span class="nt">始まりを合わせました${t.red >= 3 ? "・流した音を差し引きました" : ""}${t.k ? `（${t.k > 0 ? "+" : ""}${t.k / 1000}秒）` : ""}</span>` : ""}` : "", draft.img ? `<span>画像</span><button data-act="dropimg" aria-label="画像をやめる">✕</button>` : "", draft.link ? `<span>${esc(draft.link.slice(0, 30))}</span><button data-act="droplink" aria-label="リンクをやめる">✕</button>` : ""].join("");
+  const t = draft.snd, att = [t ? `<span>♪ 録音 ${secOf(t.d)}</span><button data-act="playdraft" aria-label="もとと合わせて聞く">▶</button>${t.pcm ? `<button data-act="nudge" data-k="-10" aria-label="早める">‹</button><button data-act="nudge" data-k="10" aria-label="遅らせる">›</button>` : ""}<button data-act="dropsnd" aria-label="録音をやめる">✕</button>${t.pcm ? `<span class="nt">始まりを合わせました${t.red >= 3 ? "・流した音を差し引きました" : ""}${t.gate >= 6 ? "・静かなところの雑音を消しました" : ""}${t.k ? `（${t.k > 0 ? "+" : ""}${t.k / 1000}秒）` : ""}</span>` : ""}` : "", draft.img ? `<span>画像</span><button data-act="dropimg" aria-label="画像をやめる">✕</button>` : "", draft.link ? `<span>${esc(draft.link.slice(0, 30))}</span><button data-act="droplink" aria-label="リンクをやめる">✕</button>` : ""].join("");
   el.innerHTML = `${att || R ? `<div class="att">${R ? `<span style="color:var(--fruit)">${R.busy ? "始まりを合わせています…" : "● 録音中（流した音は、あとで差し引きます。Bluetooth のイヤホンはずれやすいので、有線かスピーカーで）"}</span>` : att}</div>` : ""}
     <div class="cmp"><textarea id="cw" maxlength="${WMAX}" placeholder="重ねる（ひとこと）" rows="1">${esc(draft.word)}</textarea>
     <button class="ib go" data-act="layer" ${R ? "disabled" : ""}>重ねる</button></div>`;

@@ -65,7 +65,7 @@ const MEAS = () => { window.__onset = (x, sr, from = .15) => { for (let i = Math
     await p.click('[data-act="rec"]'); await until(() => p.evaluate(() => !!window.__lastPlay)); await sleep(6000);
     const t = Date.now(); await p.click('[data-act="recstop"]'); await until(() => p.evaluate(() => { const d = window.__hakaba.draft().snd; return !!(d && d.pcm); }));
     const ms = Date.now() - t;
-    const r = await p.evaluate(() => { const d = window.__hakaba.draft().snd, T = window.__lastTake, sr = d.sr; return {sr, L: T.L, how: T.how, z: T.z, red: T.red, on: __onset(d.pcm, sr), bleedRaw: T.raw ? __db(T.raw, sr, 2.0, 3.0) : null, bleedNow: __db(d.pcm, sr, 2.0, 3.0), perfRaw: T.raw ? __db(T.raw, sr, .25, .28) : null, perfNow: __db(d.pcm, sr, .25, .28)}; });
+    const r = await p.evaluate(() => { const d = window.__hakaba.draft().snd, T = window.__lastTake, sr = d.sr; return {sr, gate: T.gate, quietRaw: T.raw ? __db(T.raw, sr, 2.1, 3.1) : null, quietNow: __db(d.pcm, sr, 2.1, 3.1), perf2Raw: T.raw ? __db(T.raw, sr, 3.25, 3.28) : null, perf2Now: __db(d.pcm, sr, 3.25, 3.28), L: T.L, how: T.how, z: T.z, red: T.red, on: __onset(d.pcm, sr), bleedRaw: T.raw ? __db(T.raw, sr, 2.0, 3.0) : null, bleedNow: __db(d.pcm, sr, 2.0, 3.0), perfRaw: T.raw ? __db(T.raw, sr, .25, .28) : null, perfNow: __db(d.pcm, sr, .25, .28)}; });
     r.ms = ms; console.log("    " + label + "：", JSON.stringify(r)); return r;
   }
   // 1) スピーカーで（遅れ 25ms + マイク 12ms）
@@ -89,6 +89,9 @@ const MEAS = () => { window.__onset = (x, sr, from = .15) => { for (let i = Math
   await p.click('[data-act="dropsnd"]');
   // 3) イヤホン（マイクに流した音が入らない）：前に測ったずれで合わせる
   const r3 = await take({spk: .09, mic: .035, bleed: 0}, "イヤホン");
+  check("声や音のないところの雑音を、20dB 以上消す", r3.quietRaw - r3.quietNow >= 20, (r3.quietRaw - r3.quietNow).toFixed(1) + "dB");
+  check("鳴っているところは、そのまま（0.5dB 以内）", Math.abs(r3.perf2Raw - r3.perf2Now) <= .5, (r3.perf2Now - r3.perf2Raw).toFixed(2) + "dB");
+  check("雑音を消したことが、ひとことで出る", /静かなところの雑音を消しました/.test(await p.textContent("#cmp")));
   check("イヤホンのときは、前に測ったずれで合わせる（ずれ 1ms 以内）", r3.how === "前に測ったずれ" && Math.abs(r3.on - .25) <= .001, "ずれ " + ((r3.on - .25) * 1000).toFixed(2) + "ms");
   // ずらし：› で 0.01秒 遅らせて置くと、そのとおりに置かれる
   await p.click('[data-act="nudge"][data-k="10"]');
