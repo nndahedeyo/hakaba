@@ -147,8 +147,12 @@ fs.writeFileSync("/tmp/hk_red.png", png(300, 300, [200, 40, 40]));
     const F = await dev("F"); const n0 = await F.evaluate(() => window.__hakaba.items.size);
     await F.click('[data-act="seed"]');
     check("試しのものを入れると、埋めた・重ねた（文と音）・まとめた形が入る", await until(() => F.evaluate(n0 => { const h = window.__hakaba, its = [...h.items.values()]; const mx = its.find(x => x.word === "夏の曲（3人で）" && x.mix.size === 3); return h.items.size >= n0 + 11 && !!mx && h.leaves(mx).length === 3 && its.some(x => x.word === "リズムに乗って家計簿をつけるゲーム" && h.srcsOf(x).length === 3); }, n0), 25000));
+    const n1 = await F.evaluate(() => window.__hakaba.items.size);
     await F.click('[data-act="seed"]');
-    check("2回押しても、二重には入れない", /もう入れてあります/.test(await F.textContent("#toast")));
+    const dbg2 = () => F.evaluate(n1 => { const h = window.__hakaba, its = [...h.items.values()]; const r = its.find(x => x.word === "雨と口笛"); const t = its.find(x => x.word === "雨の日に色が変わって、口笛が鳴る時計"); return JSON.stringify({n: h.items.size - n1, r: r && h.leaves(r).length, t: t && h.leaves(t).map(l => l.g)}); }, n1);
+    check("2回目を押すと、もう1組（絵・すごろく・閃き・ピアノと口笛など）が入る", await until(() => F.evaluate(n1 => { const h = window.__hakaba, its = [...h.items.values()]; const r = its.find(x => x.word === "雨と口笛"); const t = its.find(x => x.word === "雨の日に色が変わって、口笛が鳴る時計"); return h.items.size >= n1 + 19 && !!r && h.leaves(r).length === 2 && !!t && JSON.stringify(h.leaves(t).map(l => l.g).sort()) === JSON.stringify([0.3, 0.5]); }, n1), 25000), await dbg2());
+    await F.click('[data-act="seed"]');
+    check("3回目は、二重には入れない", /もう全部入れてあります/.test(await F.textContent("#toast")));
   }
   const leaked = outside.filter(u => !/example\.com|youtube-nocookie\.com/.test(u));
   check("置き場のほかに、外のサイトには何も読み込まない", leaked.length === 0, leaked.slice(0, 3).join(" "));

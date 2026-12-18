@@ -128,7 +128,7 @@ textarea.in{resize:none;height:4.2em;line-height:1.5}
   <header><h1>はかば <span class="tb">テスト版</span></h1><span class="net" id="net"></span><button class="hb" data-act="info">しくみ</button></header>
   <div class="top"><input class="q" id="q" type="search" placeholder="さがす" aria-label="さがす"><button class="bury" data-act="bury">＋ 埋める</button></div>
   <div class="list" id="list"></div>
-  <p class="seed">テスト版だけ：<button class="hb" style="margin:0" data-act="seed">試しのものを入れる</button><br>埋めて、重ねて（文・音）、まとめた形を入れます。テスト版の目印で置くので、本番には混ざりません。音は無料の置き場に置きます。</p>
+  <p class="seed">テスト版だけ：<button class="hb" style="margin:0" data-act="seed">試しのものを入れる</button><br>埋めて、重ねて（文・音）、まとめた形を入れます。2回押すと、もう1組入ります。テスト版の目印で置くので、本番には混ざりません。音は無料の置き場に置きます。</p>
 </main>
 <div class="pick" id="pick" hidden></div>
 <div class="sheet" id="sheet" hidden></div>
@@ -495,8 +495,10 @@ async function tone(notes, sec, wave) {   // 試しの音を、この端末の�
   for (let i = 0; i < d.length; i++) v.setInt16(44 + i * 2, Math.max(-1, Math.min(1, d[i])) * 32767, true);
   return new Blob([buf], {type: "audio/wav"});
 }
-async function seedDemo() {
-  if (LS.get("seeded", 0)) return toast("試しのものは、もう入れてあります");
+async function seedDemo() {   // 押すたびに、まだ入れていない組を1つずつ入れる
+  const v = LS.get("seeded", 0);
+  if (v >= 2) return toast("試しのものは、もう全部入れてあります");
+  if (v === 1) return seedDemo2();
   LS.set("seeded", 1); toast("試しのものを入れています…");
   const K = Array.from({length: 6}, () => Sig.newKey()), t0 = now() - 86400 * 6;
   const thing = async (k, at, o, tags = []) => (await put(K[k], KM, JSON.stringify({v: 2, word: "", link: "", img: "", ...o}), tags, at)).id;
@@ -524,6 +526,41 @@ async function seedDemo() {
   const r1 = await thing(3, t0 + 86400 * 5, {kind: "game", word: "リズムに乗って家計簿をつけるゲーム", from: fromR, mix: m1 ? [[m1, .8, 0]] : [], img: demoImg("#e76f51", "#264653", x => { for (let i = 0; i < 4; i++) { x.fillRect(55 + i * 40, 190 - (i + 1) * 25, 24, (i + 1) * 25); x.beginPath(); x.arc(67 + i * 40, 55 + (i % 2) * 16, 11, 0, 7); x.fill(); } })}, fromR.map(i => ["e", i]));
   await pray(g1, 5); await pray(g2, 6); await pray(g3, 2); await pray(r1, 4);
   dirty = true; draw(); toast("試しのものを入れました");
+}
+
+async function seedDemo2() {   // 2組め：絵・文・アプリ・すごろく・閃き・リンク、音の重ね（ピアノと口笛）
+  LS.set("seeded", 2); toast("試しのものを、もう1組入れています…");
+  const K = Array.from({length: 8}, () => Sig.newKey()), t0 = now() - 86400 * 4;
+  const thing = async (k, at, o, tags = []) => (await put(K[k], KM, JSON.stringify({v: 2, word: "", link: "", img: "", ...o}), tags, at)).id;
+  const layer = (k, at, on, o) => thing(k, at, {...o, on}, [["e", on]]);
+  const pray = async (id, n) => { for (let i = 0; i < n; i++) await put(Sig.newKey(), KO, "", [["e", id]], now() - 500 * (i + 1)); };
+  const h = 3600;
+  const map = await thing(0, t0, {kind: "art", word: "描きかけの町の地図", img: demoImg("#8ab17d", "#476f46", x => { x.beginPath(); x.moveTo(30, 210); x.lineTo(100, 100); x.lineTo(160, 160); x.lineTo(226, 60); x.stroke(); })});
+  await layer(1, t0 + h, map, {word: "駅を描き足しました", img: demoImg("#8ab17d", "#476f46", x => { x.beginPath(); x.moveTo(30, 210); x.lineTo(100, 100); x.lineTo(160, 160); x.lineTo(226, 60); x.stroke(); x.fillRect(150, 150, 30, 22); })});
+  await layer(2, t0 + h * 2, map, {word: "川も流したい"});
+  const sugo = await thing(3, t0 + h * 3, {kind: "game", word: "3人で遊ぶはずだったすごろく", img: demoImg("#ffb4a2", "#e5989b", x => { for (let i = 0; i < 6; i++) x.fillRect(30 + i * 34, 110 + (i % 2) * 34, 26, 26); })});
+  await layer(4, t0 + h * 4, sugo, {word: "ルールだけ残ってる？"});
+  await layer(3, t0 + h * 4 + 600, sugo, {word: "マスは30。止まった所の町を描いていく"});
+  await layer(5, t0 + h * 5, sugo, {word: "それ、地図とつながりそう"});
+  const town = await thing(5, t0 + 86400, {kind: "game", word: "地図を描きながら進むすごろく", from: [map, sugo], img: demoImg("#8ab17d", "#e5989b", x => { for (let i = 0; i < 5; i++) x.fillRect(40 + i * 38, 160 - i * 22, 26, 26); x.beginPath(); x.moveTo(40, 220); x.lineTo(216, 60); x.stroke(); })}, [map, sugo].map(i => ["e", i]));
+  const clock = await thing(6, t0 + h * 6, {kind: "app", word: "天気で色が変わる時計", img: demoImg("#90e0ef", "#0077b6", x => { x.beginPath(); x.arc(128, 128, 64, 0, 7); x.stroke(); x.beginPath(); x.moveTo(128, 128); x.lineTo(128, 84); x.moveTo(128, 128); x.lineTo(164, 140); x.stroke(); })});
+  await layer(7, t0 + h * 7, clock, {word: "雨の日は、ちょっと暗い青に"});
+  const idea = await thing(1, t0 + h * 8, {kind: "text", word: "閃き：歩いた道が、そのまま曲になるアプリ", img: demoImg("#cdb4db", "#7b6d8d", x => { for (let i = 0; i < 6; i++) { x.beginPath(); x.arc(40 + i * 36, 128 + Math.sin(i * 1.3) * 40, 8, 0, 7); x.fill(); } })});
+  await layer(2, t0 + h * 9, idea, {word: "坂道は音が高くなる、とか"});
+  await layer(6, t0 + h * 9 + 900, idea, {word: "地図の町を歩いたら、夏の曲が流れるのもいい"});
+  await thing(0, t0 + h * 10, {kind: "etc", word: "あいうえおチャット（ひとつの話をつなぐチャット）", link: "https://nndahedeyo.github.io/aiueo/", img: demoImg("#cdb4db", "#7b6d8d", x => { x.font = "bold 110px sans-serif"; x.textAlign = "center"; x.fillText("あ", 128, 168); })});
+  try {
+    const pia = await store(await tone([262, 330, 392, 330, 294, 349, 440, 349, 262, 330, 392, 523, 494, 392, 330, 294], 8, "sine"), K[4]);
+    const rain = await thing(4, t0 + 86400 * 2, {kind: "music", word: "雨の日のピアノ（4小節だけ）", img: demoImg("#adb5bd", "#495057", x => { for (let i = 0; i < 12; i++) { x.beginPath(); x.moveTo(20 + i * 20, 40 + (i % 3) * 30); x.lineTo(10 + i * 20, 70 + (i % 3) * 30); x.stroke(); } }), snd: {u: pia.u, x: pia.x, m: pia.m, d: 8, t: "audio/wav"}});
+    const wh = await store(await tone([0, 0, 0, 0, 784, 880, 988, 0, 0, 0, 0, 0, 1047, 988, 880, 784], 8, "sine"), K[7]);
+    const l1 = await layer(7, t0 + 86400 * 2 + h, rain, {word: "口笛を重ねました", snd: {u: wh.u, x: wh.x, m: wh.m, d: 8, t: "audio/wav"}});
+    await layer(2, t0 + 86400 * 2 + h * 2, rain, {word: "雨の音も入れたい"});
+    const mx = await thing(6, t0 + 86400 * 3, {kind: "music", word: "雨と口笛", from: [rain, l1], mix: [[rain, 1, 0], [l1, .6, 0]], img: demoImg("#adb5bd", "#0077b6", x => { x.beginPath(); x.arc(128, 128, 50, 0, 7); x.fill(); })}, [rain, l1].map(i => ["e", i]));
+    await thing(1, t0 + 86400 * 3 + h, {kind: "app", word: "雨の日に色が変わって、口笛が鳴る時計", from: [clock, mx], mix: [[mx, .5, 0]], img: demoImg("#90e0ef", "#495057", x => { x.beginPath(); x.arc(128, 128, 64, 0, 7); x.stroke(); x.beginPath(); x.arc(128, 128, 20, 0, 7); x.fill(); })}, [clock, mx].map(i => ["e", i]));
+    await pray(rain, 2); await pray(mx, 3);
+  } catch (e) { toast("音は置けませんでした（文と絵だけ入れます）"); }
+  await pray(map, 3); await pray(sugo, 2); await pray(town, 4); await pray(clock, 2); await pray(idea, 5);
+  dirty = true; draw(); toast("試しのものを、もう1組入れました");
 }
 
 // ---------- 操作 ----------
