@@ -11,6 +11,7 @@
 :root{--bg:#f3f1ec;--card:#fcfbf8;--ink:#2a2925;--sub:#7a766c;--line:#e0dbd0;--moss:#4d6b46;--earth:#8a6a4a;--fruit:#c0533a;--stone:#c9c3b6;--sel:#e7efe2;--maru:"Hiragino Maru Gothic ProN","Rounded Mplus 1c","Zen Maru Gothic",system-ui,sans-serif;color-scheme:light}
 @media (prefers-color-scheme:dark){:root{--bg:#181916;--card:#22231f;--ink:#ece8de;--sub:#a29e93;--line:#37382f;--moss:#8fb084;--earth:#c09a74;--fruit:#e07a5f;--stone:#4b4b44;--sel:#2c3729;color-scheme:dark}}
 *{box-sizing:border-box}
+[hidden]{display:none!important}   /* hidden をつけたものは必ず消す（display を決めた部品でも） */
 html,body{margin:0;background:var(--bg);color:var(--ink);font-family:var(--maru);-webkit-text-size-adjust:100%}
 button,input,textarea{font-family:inherit;color:inherit}
 main{max-width:640px;margin:0 auto;padding:max(12px,env(safe-area-inset-top)) max(12px,env(safe-area-inset-right)) 110px max(12px,env(safe-area-inset-left))}
@@ -295,7 +296,7 @@ async function playMany(ls) {   // いくつもの層を、同じ時刻から重
   const bs = await Promise.all(ls.map(l => bufOf(l.snd).catch(() => null)));
   const t0 = c.currentTime + .15;
   ls.forEach((l, i) => { const b = bs[i]; if (!b) return; const s = c.createBufferSource(), gn = c.createGain(); s.buffer = b; gn.gain.value = l.g; s.connect(gn).connect(c.destination); s.start(t0 + Math.max(0, l.o) / 1000, Math.max(0, -l.o) / 1000); playing.push(s); });
-  window.__lastPlay = {n: playing.length, gains: ls.filter((l, i) => bs[i]).map(l => l.g), t0}; return t0;
+  window.__lastPlay = {n: playing.length, gains: ls.filter((l, i) => bs[i]).map(l => l.g), xs: ls.filter((l, i) => bs[i]).map(l => l.snd.x), offs: ls.filter((l, i) => bs[i]).map(l => l.o), t0, at: Date.now() + (t0 - c.currentTime) * 1000}; return t0;   // 試験で、何をどの音量でいつ流したかを確かめる
 }
 const pickRec = () => ["audio/webm;codecs=opus", "audio/mp4", "audio/webm", "audio/ogg;codecs=opus"].find(t => window.MediaRecorder && MediaRecorder.isTypeSupported && MediaRecorder.isTypeSupported(t)) || "";
 async function recStart(base) {   // 土台の音を流しながら、その上に録る（イヤホン推奨）

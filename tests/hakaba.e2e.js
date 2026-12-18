@@ -101,6 +101,7 @@ fs.writeFileSync("/tmp/hk_red.png", png(300, 300, [200, 40, 40]));
   check("この音量で流すと、音量どおりに重なる", await until(() => C.evaluate(() => JSON.stringify(window.__lastPlay.gains.slice().sort()) === JSON.stringify([0.3, 0.6, 1]))));
   await C.click('[data-kind="music"]'); await C.fill("#fw", "夏の曲（3人で）"); await C.click('[data-act="save"]'); await C.waitForSelector("#sheet", {state: "hidden"});
   const m1 = await idOf(C, "夏の曲（3人で）");
+  check("まとめたあと、選んだものの帯は消える", !(await C.isVisible("#pick")));
   check("まとめたものに、元と音量が刻まれる", await C.evaluate(([m, a, b2, c2]) => { const it = window.__hakaba.items.get(m); return JSON.stringify(it.from.slice().sort()) === JSON.stringify([a, b2, c2].sort()) && it.mix.get(b2)[0] === .6 && it.mix.get(c2)[0] === .3; }, [m1, a1, lb, lc]));
   check("まとめたものには紋がつき、元に実がなる", await until(() => A.evaluate(([m, a]) => { window.__hakaba.draw(); const r = document.querySelector(`#list [data-open="${m}"] .crest`), ra = document.querySelector(`#list [data-open="${a}"]`); return !!r && !!ra && /実 1/.test(ra.textContent); }, [m1, a1])));
   // まとめたものを流すと、元の音が音量どおりに重なる
