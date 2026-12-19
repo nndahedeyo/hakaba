@@ -704,8 +704,8 @@ async function tone(notes, sec, wave) {   // 試しの音を、この端末の�
   const b = await c.startRendering(); return wavOf([b.getChannelData(0)], sr);
 }
 async function seedDemo() {
-  if (LS.get("seeded", 0)) return toast("✓");
-  LS.set("seeded", 1); toast("…");
+  if (LS.get("seed4", 0)) return toast("✓");   // 前の版の印（seeded）とは別に数える
+  toast("…");
   const K = Array.from({length: 8}, () => Sig.newKey()), t0 = now() - 86400 * 3, h = 3600;
   const put1 = async (k, at, o) => (await put(K[k], KM, JSON.stringify({v: 4, word: "", ...o}), o.on ? [["e", o.on]] : [], at)).id;
   const up = async (k, b, extra = {}) => { const r = await store(b, K[k]); return {u: r.u, x: r.x, m: r.m, t: b.type, ...extra}; };
@@ -731,8 +731,8 @@ async function seedDemo() {
     const r1 = await put1(2, t0 + 86400 * 2 + h * 3, {t: "snd", word: "2番目", on: r0, snd: await up(2, await tone([392, 440, 392, 349], 4, "sine"), {d: 4, o: 4000})});
     await put1(3, t0 + 86400 * 2 + h * 4, {t: "snd", word: "3番目", on: r1, snd: await up(3, await tone([523, 494, 440, 392], 4, "sine"), {d: 4, o: 8000})});
     await hearts(a, 3); await hearts(c, 2); await hearts(p, 1); await hearts(r0, 2);
-  } catch (e) { toast("⚠"); return; }
-  dirty = true; draw(); toast("✓");
+  } catch (e) { toast("⚠ もう一度どうぞ"); return; }
+  LS.set("seed4", 1); dirty = true; draw(); toast("✓");   // 入れ終えてから印をつける（途中で失敗したら、もう一度押せる）
 }
 
 // ---------- 操作 ----------

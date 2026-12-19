@@ -171,7 +171,8 @@ const MEAS = () => { window.__onset = (x, sr, from = .15) => { for (let i = Math
   // 10) さがす・試しのもの
   while (await E.isVisible("#sheet")) await E.click('[data-act="close"]'); await E.click('[data-act="find"]'); await E.fill("#q", "ハモり");
   check("⌕ でさがせる", await until(() => H(E, () => document.querySelectorAll("#list .row").length === 1)));
-  const F = await dev("F"); const nf = await H(F, () => window.__hakaba.items.size); await F.click('[data-act="seed"]');
+  const F = await dev("F"); await H(F, () => localStorage.setItem("hakaba-test.seeded", "2"));   // 前の版で押した人
+  const nf = await H(F, () => window.__hakaba.items.size); await F.click('[data-act="seed"]');
   check("試しのものを入れると、音の重ね・写真・文・リンク・ラジオのリレーが入る", await until(() => H(F, n => { const h = window.__hakaba, its = [...h.items.values()]; const r3 = its.find(x => x.word === "3番目"), w = its.find(x => x.word === "ベースなしで、口笛を"); return h.items.size >= n + 12 && r3 && h.audioOf(r3).length === 3 && h.audioOf(r3)[2].o === 8000 && w && h.audioOf(w).length === 3; }, nf), 25000));
   const out2 = outside.filter(u => !u.endsWith("https://example.com/game/"));
   check("置き場のほかに、外のサイトには何も読み込まない（リンクを「ここで開く」と押したときだけ、そのページを開く）", out2.length === 0, out2.slice(0, 3).join(" "));
