@@ -545,9 +545,9 @@ const b64 = s => btoa(unescape(encodeURIComponent(s)));
 async function store(blob, sk) {
   const ab = await blob.arrayBuffer(), x = await sha256(ab), exp = String(now() + 900);
   const auth = async () => "Nostr " + b64(JSON.stringify(await Sig.signEvent({kind: 24242, content: "はかばに置く", tags: [["t", "upload"], ["x", x], ["expiration", exp]]}, sk)));
-  let got = null, used = null;
-  for (const s of STORES) { try { const r = await fetch(s + "/upload", {method: "PUT", body: blob, headers: {"Authorization": await auth(), "Content-Type": blob.type || "application/octet-stream", "X-SHA-256": x}}); if (!r.ok) continue; got = await r.json().catch(() => ({})); used = s; break; } catch (e) {} }
-  if (!used) throw new Error("置き場に置けませんでした");
+  let got = null, used = null; const why = [];
+  for (const s of STORES) { try { const r = await fetch(s + "/upload", {method: "PUT", body: blob, headers: {"Authorization": await auth(), "Content-Type": blob.type || "application/octet-stream", "X-SHA-256": x}}); if (!r.ok) { why.push(`${new URL(s).host} ${r.status}${r.headers.get("x-reason") ? " " + r.headers.get("x-reason").slice(0, 60) : ""}`); continue; } got = await r.json().catch(() => ({})); used = s; break; } catch (e) { why.push(`${new URL(s).host} つながらない`); } }
+  if (!used) throw new Error("置き場に置けませんでした（" + why.join("・") + "）");
   const u = got && URLOK(String(got.url || "")) ? got.url : `${used}/${x}`, m = [used];
   for (const s of STORES) if (s !== used) { try { const r = await fetch(s + "/mirror", {method: "PUT", body: JSON.stringify({url: u}), headers: {"Authorization": await auth(), "Content-Type": "application/json"}}); if (r.ok) m.push(s); } catch (e) {} }
   return {u, x, m};
@@ -827,7 +827,9 @@ async function seedDemo() {
   if (LS.get("seed5", 0)) return toast("✓");
   toast("…");
   const K = Array.from({length: 8}, () => Sig.newKey()), t0 = now() - 86400 * 3, h = 3600;
-  const put1 = async (k, at, o) => (await put(K[k], KM, JSON.stringify({v: 5, word: "", ...o}), o.on ? [["e", o.on]] : o.from ? o.from.map(x => ["e", x]) : [], at)).id;
+  let NOW = 0; const TOT = 14; const step = () => { toast(`試しを入れています ${++NOW} / ${TOT}`); dirty = true; draw(); };
+  const done = LS.get("seedp", []);   // 入れ終えたものは覚えておき、もう一度押したときは続きから
+  const put1 = async (k, at, o) => { const i = NOW; if (done[i]) { step(); return done[i]; } const id = (await put(K[k], KM, JSON.stringify({v: 5, word: "", ...o}), o.on ? [["e", o.on]] : o.from ? o.from.map(x => ["e", x]) : [], at)).id; done[i] = id; LS.set("seedp", done); step(); return id; };
   const up = async (k, b, extra = {}) => { const r = await store(b, K[k]); return {u: r.u, x: r.x, m: r.m, t: b.type, ...extra}; };
   const hearts = async (id, n) => { for (let i = 0; i < n; i++) await put(Sig.newKey(), KO, "", [["e", id]], now() - 600 * (i + 1)); };
   const MEL = [523, 587, 659, 784, 659, 587, 523, 0, 659, 784, 880, 784, 659, 587, 523, 0];
@@ -853,7 +855,7 @@ async function seedDemo() {
     await put1(4, t0 + 86400 * 2 + h * 5, {t: "snd", rel: "mk", word: "夏の曲にラジオの声をのせた", from: [a2, r0], mix: [[a2, 1], [r0, .8]], img: cImg(sun), snd: await up(4, await tone([392, 440, 494, 523, 494, 440, 392, 0], 6, "sine"), {d: 6})});
     await put1(5, t0 + 86400 * 2 + h * 6, {t: "txt", rel: "re", word: "やりたい。島の名前は返事した人の名前にしよう", on: mk});
     await hearts(a, 3); await hearts(r0, 2); await hearts(mk, 2);
-  } catch (e) { toast("⚠ もう一度どうぞ"); return; }
+  } catch (e) { toast("⚠ 途中で止まりました：" + ((e && e.message) || "置き場に置けませんでした") + "。もう一度押すと続きから入れます"); return; }
   LS.set("seed5", 1); dirty = true; draw(); toast("✓");   // 入れ終えてから印をつける（途中で失敗したら、もう一度押せる）
 }
 

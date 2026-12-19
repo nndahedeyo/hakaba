@@ -15,11 +15,13 @@ function wav(sec, f0) { const sr = 48000, n = sr * sec, b = Buffer.alloc(44 + n 
   return b; }
 fs.writeFileSync("/tmp/hk_base.wav", wav(8, 196));
 fs.writeFileSync("/tmp/hk_base.wav", wav(8, 196));
+const FAIL = {on: false, after: 0};
 const store = [], blobs = new Map(), gets = new Map(), swap = new Set(); let uploads = [], realSockets = 0;
 const CORS = {"access-control-allow-origin": "*", "access-control-allow-methods": "PUT,GET,HEAD", "access-control-allow-headers": "*"};
 async function blossom(route) {
   const q = route.request(), u = new URL(q.url()), h = q.headers();
   if (q.method() === "OPTIONS") return route.fulfill({status: 204, headers: CORS});
+  if (q.method() === "PUT" && u.pathname === "/upload" && FAIL.on && FAIL.after-- <= 0) return route.fulfill({status: 500, headers: {...CORS, "x-reason": "まねの故障"}, body: ""});
   if (q.method() === "PUT" && u.pathname === "/upload") { const body = q.postDataBuffer(), x = crypto.createHash("sha256").update(body).digest("hex"); blobs.set(x, {body, type: h["content-type"]}); uploads.push({x, n: body.length, type: h["content-type"]}); return route.fulfill({status: 200, contentType: "application/json", headers: CORS, body: JSON.stringify({url: `${u.origin}/${x}`, sha256: x})}); }
   if (q.method() === "PUT") return route.fulfill({status: 200, contentType: "application/json", headers: CORS, body: "{}"});
   const x = u.pathname.slice(1, 65), b = blobs.get(x); gets.set(x, (gets.get(x) || 0) + 1);
@@ -154,8 +156,12 @@ const MEAS = () => { window.__onset = (x, sr, from = .15) => { for (let i = Math
   check("返した先より前の日付のものは、つながりとみなさない", await H(E, async a => { const ev = await Sig.signEvent({kind: 4150, created_at: 1000, tags: [["t", "hakaba-tape"], ["e", a]], content: JSON.stringify({v: 5, t: "txt", rel: "re", word: "前の日付", on: a})}, Sig.newKey()); await window.__take(ev); return !window.__hakaba.repliesOf(a).some(k => k.word === "前の日付"); }, a1));
   // 9) 試しのテープ（前の版で押した人でも入る）
   const F = await dev("F"); await H(F, () => { localStorage.setItem("hakaba-tape.seeded", "2"); localStorage.setItem("hakaba-tape.seed4", "1"); });
-  const nf = await H(F, () => window.__hakaba.items.size); await F.click('[data-act="seed"]');
-  check("試しのテープを入れると、曲（重ね・返事・2曲目）・ラジオ（声の続き）・アプリから作ったゲームのたねが入る", await until(() => H(F, n => { const h = window.__hakaba, its = [...h.items.values()]; const r0 = its.find(x => x.word === "深夜ラジオ（声で続きを返してね）"), g = its.find(x => x.word === "島が増える海のチャット（ゲームのたね）"); return h.items.size >= n + 14 && r0 && h.repliesOf(r0.id).length === 2 && g && h.srcsOf(g).length === 3; }, nf), 25000));
+  const nf = await H(F, () => window.__hakaba.items.size);
+  FAIL.on = true; FAIL.after = 6; await F.click('[data-act="seed"]');
+  check("置き場に置けなくなったら、途中で止まり、どこでなぜ止まったかを出す", await until(() => H(F, () => /途中で止まりました：置き場に置けませんでした（blossom\.primal\.net 500・blossom\.nostr\.build 500）/.test(document.getElementById("toast").textContent)), 20000), await F.textContent("#toast"));
+  const mid = await H(F, () => window.__hakaba.items.size); check("止まるまでに入れたものは、一覧にもう並んでいる", mid > nf && await H(F, () => document.querySelectorAll("#list .row").length > 0), (mid - nf) + " 本");
+  FAIL.on = false; await F.click('[data-act="seed"]');
+  check("もう一度押すと続きから入れ、同じものを二重に入れない。曲（重ね・返事・2曲目）・ラジオ（声の続き）・アプリから作ったゲームのたねが入る", await until(() => H(F, n => { const h = window.__hakaba, its = [...h.items.values()]; const r0 = its.find(x => x.word === "深夜ラジオ（声で続きを返してね）"), g = its.find(x => x.word === "島が増える海のチャット（ゲームのたね）"); return h.items.size === n + 14 && r0 && h.repliesOf(r0.id).length === 2 && g && h.srcsOf(g).length === 3; }, nf), 25000));
   const out2 = outside.filter(u => !u.endsWith("https://example.com/game/"));
   check("置き場のほかに、外のサイトには何も読み込まない", out2.length === 0, out2.slice(0, 3).join(" "));
   check("記録は、テープ版の目印のついたものだけ", store.every(e => (e.tags || []).some(t => t[0] === "t" && t[1] === "hakaba-tape")));
