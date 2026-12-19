@@ -86,45 +86,56 @@ fs.writeFileSync("/tmp/hk_red.png", png(300, 300, [200, 40, 40]));
   await C.fill("#cw", "上のメロディー"); await C.click('[data-act="layer"]');
   const lc = await until(() => C.evaluate(id => window.__hakaba.layersOf(id).filter(l => l.snd).length === 2, a1)) && await C.evaluate(id => window.__hakaba.layersOf(id).find(l => l.word === "上のメロディー").id, a1);
   check("音のファイルも重ねられる", !!lc);
-  // 選んで、重ねて流す
-  await open(C, a1); await C.click(`[data-act="pk"][data-id="${lb}"]`); await C.click(`[data-act="pk"][data-id="${lc}"]`);
+  // 聞く人が選ぶ：音のトラックは、はじめから ● が入っている。ひとことのトラックは入っていない
+  await open(C, a1);
+  const t0 = await idOf(C, "いい曲。ベースを入れたい");
+  check("音のトラックは、はじめから ● で入っている（ひとことは入っていない）", await C.evaluate(([a, b2, c2, t]) => { const on = x => document.querySelector(`[data-act="tog"][data-id="${x}"]`).getAttribute("aria-pressed") === "true"; return on(a) && on(b2) && on(c2) && !on(t); }, [a1, lb, lc, t0]));
   await C.click('[data-act="playsel"]');
-  check("☑ で選んだ録音を、もとと同じ時刻から重ねて流す（3つ）", await until(() => C.evaluate(() => window.__lastPlay && window.__lastPlay.n === 3)));
-  // まとめる（音量だけのマスタリング）
-  await C.click(`[data-act="pk"][data-id="${a1}"]`);
-  check("まとめるボタンに、選んだ数が出る", /まとめる（3）/.test(await C.textContent('#sheet [data-act="master"]')));
-  await C.click('#sheet [data-act="master"]');
-  check("まとめる画面に、選んだ3つと音量のつまみが並ぶ", (await C.$$("#sheet .mx")).length === 3 && (await C.$$('#sheet [data-gain]')).length === 3);
-  await C.$eval(`[data-gain="${lb}"]`, el => { el.value = 60; el.dispatchEvent(new Event("input", {bubbles: true})); });
-  await C.$eval(`[data-gain="${lc}"]`, el => { el.value = 30; el.dispatchEvent(new Event("input", {bubbles: true})); });
-  await C.click('[data-act="preview"]');
-  check("この音量で流すと、音量どおりに重なる", await until(() => C.evaluate(() => JSON.stringify(window.__lastPlay.gains.slice().sort()) === JSON.stringify([0.3, 0.6, 1]))));
-  await C.click('[data-kind="music"]'); await C.fill("#fw", "夏の曲（3人で）"); await C.click('[data-act="save"]'); await C.waitForSelector("#sheet", {state: "hidden"});
+  check("▶ 流すと、● の音が同じ時刻から重なる（3つ）", await until(() => C.evaluate(() => window.__lastPlay && window.__lastPlay.n === 3)));
+  // ミキサー：音量・左右
+  await C.click(`[data-act="fx"][data-id="${lb}"]`); await C.$eval(`[data-mx="g"][data-id="${lb}"]`, el => { el.value = 60; el.dispatchEvent(new Event("input", {bubbles: true})); });
+  await C.click(`[data-act="fx"][data-id="${lc}"]`); await C.$eval(`[data-mx="g"][data-id="${lc}"]`, el => { el.value = 30; el.dispatchEvent(new Event("input", {bubbles: true})); }); await C.$eval(`[data-mx="p"][data-id="${lc}"]`, el => { el.value = -50; el.dispatchEvent(new Event("input", {bubbles: true})); });
+  check("調整に、変えた音量と左右が出る", /音量 30%・左 50/.test(await C.textContent(`[data-act="fx"][data-id="${lc}"]`)));
+  await C.click('[data-act="playsel"]');
+  check("流すと、音量と左右のとおりに重なる", await until(() => C.evaluate(() => JSON.stringify(window.__lastPlay.gains.slice().sort()) === JSON.stringify([0.3, 0.6, 1]) && window.__lastPlay.pans.includes(-0.5))));
+  await C.click(`[data-act="tog"][data-id="${t0}"]`);
+  check("ひとことのトラックも ● で入れられる", await C.evaluate(t => document.querySelector(`[data-act="tog"][data-id="${t}"]`).getAttribute("aria-pressed") === "true", t0));
+  check("ミキサーはこの端末だけ（送っていない）", uploads === 3 && !store.some(e => /"mx"|"g":0.6/.test(e.content)));
+  // 書き出す
+  await C.click('[data-act="export"]');
+  check("書き出す画面に、入れるトラックの数が出て、種類はもとと同じものが選ばれている", /● のトラック 4 本（音 3）/.test(await C.textContent("#sheet")) && await C.evaluate(() => document.querySelector('[data-kind="music"]').getAttribute("aria-pressed") === "true"));
+  await C.fill("#fw", "夏の曲（3人で）"); await C.click('[data-act="save"]'); await C.waitForSelector("#sheet", {state: "hidden", timeout: 30000});
   const m1 = await idOf(C, "夏の曲（3人で）");
-  check("まとめたあと、選んだものの帯は消える", !(await C.isVisible("#pick")));
-  check("まとめたものに、元と音量が刻まれる", await C.evaluate(([m, a, b2, c2]) => { const it = window.__hakaba.items.get(m); return JSON.stringify(it.from.slice().sort()) === JSON.stringify([a, b2, c2].sort()) && it.mix.get(b2)[0] === .6 && it.mix.get(c2)[0] === .3; }, [m1, a1, lb, lc]));
-  check("まとめたものには紋がつき、元に実がなる", await until(() => A.evaluate(([m, a]) => { window.__hakaba.draw(); const r = document.querySelector(`#list [data-open="${m}"] .crest`), ra = document.querySelector(`#list [data-open="${a}"]`); return !!r && !!ra && /実 1/.test(ra.textContent); }, [m1, a1])));
-  // まとめたものを流すと、元の音が音量どおりに重なる
+  check("書き出すと、音を1本にまとめて置く（大きさを -14 LUFS にそろえ、山は -1dB まで）", await C.evaluate(id => { const it = window.__hakaba.items.get(id), b = window.__lastBounce; return !!it.snd && Math.abs(b.L1 + 14) <= 1 && b.peak <= .892 && b.ch === 2; }, m1) && uploads === 4, JSON.stringify(await C.evaluate(() => window.__lastBounce)));
+  check("書き出したものに、元（4つ）と音量・左右が刻まれる", await C.evaluate(([m, a, b2, c2, t]) => { const it = window.__hakaba.items.get(m); return JSON.stringify(it.from.slice().sort()) === JSON.stringify([a, b2, c2, t].sort()) && it.mix.get(b2)[0] === .6 && it.mix.get(c2)[0] === .3 && it.mix.get(c2)[2] === -.5 && !it.mix.has(t); }, [m1, a1, lb, lc, t0]));
+  check("書き出したものには紋がつき、元に実がなる", await until(() => A.evaluate(([m, a]) => { window.__hakaba.draw(); const r = document.querySelector(`#list [data-open="${m}"] .crest`), ra = document.querySelector(`#list [data-open="${a}"]`); return !!r && !!ra && /実 1/.test(ra.textContent); }, [m1, a1])));
+  // 書き出したものは、1本の音で流れる（重くならない）。また重ねて、書き出せる
   const D = await dev("D"); await until(() => D.evaluate(id => window.__hakaba.items.has(id), m1)); await open(D, m1);
   await D.click('[data-act="playsel"]');
-  check("まとめたものを流すと、元の3つの音が音量どおりに重なる（別の端末でも）", await until(() => D.evaluate(() => window.__lastPlay && JSON.stringify(window.__lastPlay.gains.slice().sort()) === JSON.stringify([0.3, 0.6, 1]))));
-  // まとめたものを、さらにまとめる（音量は掛け合わせ）
-  await D.click(`[data-act="pk"][data-id="${m1}"]`); await D.click('#sheet [data-act="master"]');
-  await D.$eval(`[data-gain="${m1}"]`, el => { el.value = 50; el.dispatchEvent(new Event("input", {bubbles: true})); });
-  await D.click('[data-kind="game"]'); await D.fill("#fw", "夏の曲で遊ぶゲーム"); await D.click('[data-act="save"]'); await D.waitForSelector("#sheet", {state: "hidden"});
+  check("書き出したものを流すと、1本の音だけ取る（別の端末でも）", await until(() => D.evaluate(id => window.__lastPlay && window.__lastPlay.n === 1 && window.__lastPlay.xs[0] === window.__hakaba.items.get(id).snd.x, m1)));
+  await D.click('[data-act="export"]'); await D.click('[data-kind="game"]'); await D.fill("#fw", "夏の曲で遊ぶゲーム"); await D.click('[data-act="save"]'); await D.waitForSelector("#sheet", {state: "hidden", timeout: 30000});
   const r1 = await idOf(D, "夏の曲で遊ぶゲーム");
-  check("まとめたものをさらにまとめると、音量は掛け合わせになる（50% × 60% = 30%）", await D.evaluate(id => { const ls = window.__hakaba.leaves(window.__hakaba.items.get(id)); return JSON.stringify(ls.map(l => Math.round(l.g * 100)).sort((a, b) => a - b)) === JSON.stringify([15, 30, 50]); }, r1));
+  check("書き出したものを、また書き出せる（元は1つ前・音は1本）", await D.evaluate(([r, m]) => { const h = window.__hakaba, it = h.items.get(r); return JSON.stringify(h.srcsOf(it).map(x => x.id)) === JSON.stringify([m]) && h.leaves(it).length === 1; }, [r1, m1]));
+  // ほかのものを重ねる（◎）
+  await open(D, r1); await D.click('[data-act="pickref"]'); await D.fill("#rq", "サビ");
+  await D.click(`[data-act="ref"][data-id="${a1}"]`); await D.fill("#cw", "元の曲も入れておく"); await D.click('[data-act="layer"]');
+  const rf = await until(() => D.evaluate(([r, a]) => window.__hakaba.layersOf(r).some(l => l.ref === a), [r1, a1])) && await D.evaluate(r => window.__hakaba.layersOf(r).find(l => l.ref).id, r1);
+  check("◎ でほかのものを重ねると、音は置き直さずに、そのものの音がトラックになる", !!rf && uploads === 5 && await D.evaluate(() => /◎ サビだけできた夏の曲/.test(document.getElementById("sheet").textContent)));
+  await D.click('[data-act="playsel"]');
+  check("流すと、書き出した音と、重ねたほかのものの音が重なる", await until(() => D.evaluate(() => window.__lastPlay && window.__lastPlay.n === 2)));
+  check("重ねられたほかのものにも、実がなる", await until(() => A.evaluate(a => { window.__hakaba.draw(); return /実 2/.test(document.querySelector(`#list [data-open="${a}"]`).textContent); }, a1)));
+  await D.click('[data-act="close"]');
   // お参りと還元
   await open(A, m1); await A.click('[data-act="pray"]');
   check("お参りは1人1回（押したら押せなくなる）", await until(() => A.isDisabled('[data-act="pray"]')));
   await A.click('[data-act="close"]'); await open(C, m1);
-  check("自分がまとめたものには、お参りできない", await C.isDisabled('[data-act="pray"]'));
+  check("自分が書き出したものには、お参りできない", await C.isDisabled('[data-act="pray"]'));
   await C.click('[data-act="close"]');
-  check("まとめたものの育ちの半分が、元の3つに等しく還る（1/6 ずつ）", await until(async () => { const x = await g(A, lb); return x && Math.abs(x.inflow - 1 / 6) < 1e-9; }), JSON.stringify(await g(A, lb)));
-  check("重ねたものの育ちの半分は、土台に還る（ベースとメロディー → もと）", await until(async () => { const x = await g(A, a1); return x && Math.abs(x.inflow - (1 / 6 + 1 / 12 + 1 / 12)) < 1e-9; }), JSON.stringify(await g(A, a1)));
+  check("書き出したものの育ちの半分が、元の4つに等しく還る（1/8 ずつ）", await until(async () => { const x = await g(A, lb); return x && Math.abs(x.inflow - 1 / 8) < 1e-9; }), JSON.stringify(await g(A, lb)));
+  check("重ねたものの育ちの半分は、土台に還る（3つの重なり → もと）", await until(async () => { const x = await g(A, a1); return x && Math.abs(x.inflow - (1 / 8 + 3 / 16)) < 1e-9; }), JSON.stringify(await g(A, a1)));
   // すり替え
   const sx = await A.evaluate(id => window.__hakaba.items.get(id).snd.x, lc); swap.add(sx);
-  const E = await dev("E"); await until(() => E.evaluate(id => window.__hakaba.items.has(id), m1)); await open(E, m1); await E.click('[data-act="playsel"]');
+  const E = await dev("E"); await until(() => E.evaluate(id => window.__hakaba.items.has(id), m1)); await open(E, a1); await E.click('[data-act="playsel"]');
   check("置き場で中身がすり替えられた音は、指紋が合わないので流さない（ほかの2つだけ流れる）", await until(() => E.evaluate(() => window.__lastPlay && window.__lastPlay.n === 2)));
   swap.clear(); await E.click('[data-act="close"]');
   const forged = await A.evaluate(async ns => { const ev = await Sig.signEvent({kind: 4150, tags: [["t", ns]], content: JSON.stringify({v: 2, kind: "text", word: "本物"})}, Sig.newKey()); ev.content = ev.content.replace("本物", "すり替え"); for (const w of window.__hakaba.net.ws) if (w && w.ok) w.send(JSON.stringify(["EVENT", ev])); return ev.id; }, NS);
@@ -146,7 +157,7 @@ fs.writeFileSync("/tmp/hk_red.png", png(300, 300, [200, 40, 40]));
   if (P === "test/") {
     const F = await dev("F"); const n0 = await F.evaluate(() => window.__hakaba.items.size);
     await F.click('[data-act="seed"]');
-    check("試しのものを入れると、埋めた・重ねた（文と音）・まとめた形が入る", await until(() => F.evaluate(n0 => { const h = window.__hakaba, its = [...h.items.values()]; const mx = its.find(x => x.word === "夏の曲（3人で）" && x.mix.size === 3); return h.items.size >= n0 + 11 && !!mx && h.leaves(mx).length === 3 && its.some(x => x.word === "リズムに乗って家計簿をつけるゲーム" && h.srcsOf(x).length === 3); }, n0), 25000));
+    check("試しのものを入れると、埋めた・重ねた（文と音）・まとめた形（前の形）が入る", await until(() => F.evaluate(n0 => { const h = window.__hakaba, its = [...h.items.values()]; const mx = its.find(x => x.word === "夏の曲（3人で）" && x.v === 2); return h.items.size >= n0 + 11 && !!mx && h.leaves(mx).length === 3 && its.some(x => x.word === "リズムに乗って家計簿をつけるゲーム" && h.srcsOf(x).length === 3); }, n0), 25000));
     const n1 = await F.evaluate(() => window.__hakaba.items.size);
     await F.click('[data-act="seed"]');
     const dbg2 = () => F.evaluate(n1 => { const h = window.__hakaba, its = [...h.items.values()]; const r = its.find(x => x.word === "雨と口笛"); const t = its.find(x => x.word === "雨の日に色が変わって、口笛が鳴る時計"); return JSON.stringify({n: h.items.size - n1, r: r && h.leaves(r).length, t: t && h.leaves(t).map(l => l.g)}); }, n1);
