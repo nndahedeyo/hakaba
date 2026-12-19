@@ -294,6 +294,14 @@ function draw() {
 // ---------- 音：重ねて流す・重ねて録る ----------
 let AC = null; const bufs = new Map(), pend = new Map(); let bsz = 0, playing = [], recState = null, nowMix = null;
 const ac = () => AC || (AC = new (window.AudioContext || window.webkitAudioContext)({latencyHint: "interactive"}));
+let UNL = false;
+function unlock() {   // 押したその場で音の出口を開く（iPhone は、最初に押したときでないと鳴らない・消音スイッチでも音楽として鳴らす）
+  try { if (navigator.audioSession && navigator.audioSession.type !== "play-and-record") navigator.audioSession.type = "playback"; } catch (e) {}
+  const c = ac(); if (c.state !== "running") c.resume().catch(() => {});
+  if (!UNL) { UNL = true; try { const b = c.createBuffer(1, 1, c.sampleRate), s = c.createBufferSource(); s.buffer = b; s.connect(c.destination); s.start(0); } catch (e) {} }
+  return c;
+}
+addEventListener("pointerdown", () => { if (AC || document.querySelector("[data-act=play],[data-act=seq],[data-act=pdraft],[data-act=one]")) unlock(); }, {capture: true, passive: true});
 const BMAX = 24e6, MIXN = 16;   // 取り置く音は約100MBまで（古いものから手放す）。17層からは、先に1本にまとめて流す
 async function sha256(buf) { return [...new Uint8Array(await crypto.subtle.digest("SHA-256", buf))].map(b => b.toString(16).padStart(2, "0")).join(""); }
 function hold(x, b) { bufs.set(x, b); bsz += b.length * b.numberOfChannels; for (const [k, v] of bufs) { if (bsz <= BMAX || k === x) break; bufs.delete(k); bsz -= v.length * v.numberOfChannels; } }
@@ -330,10 +338,13 @@ function mixDown(ps, sr, ch, len) {   // いくつもの層を、1本の音に�
 let live = new Map();   // 流しているあいだも、音量と左右はすぐ効く
 function liveSet(tid, m) { for (const v of live.get(tid) || []) { v.n.g.gain.value = m.on ? v.lg * m.g : 0; if (v.n.pn) v.n.pn.pan.value = Math.max(-1, Math.min(1, v.lp + m.p)) || 1e-6; } }
 async function playMany(ls) {   // いくつもの層を、同じ時刻から重ねて流す
-  stop(); if (!ls.length) return 0; const c = ac(); if (c.state === "suspended") await c.resume();
+  stop(); if (!ls.length) return 0; const c = unlock(); if (c.state !== "running") await c.resume().catch(() => {});
   let n = 0; const tot = ls.filter(l => !l.b && !bufs.has(l.snd.x)).length;
   const bs = await Promise.all(ls.map(l => (l.b ? Promise.resolve(l.b) : bufOf(l.snd)).then(b => { if (tot > 2 && !l.b) toast(`音を読み込んでいます ${++n} / ${tot}`); return b; }).catch(() => null)));
   const ps = ls.map((l, i) => ({b: bs[i], g: l.g, o: l.o || 0, p: l.p || 0, tid: l.tid, lg: l.lg, lp: l.lp, x: l.snd ? l.snd.x : "draft"})).filter(p => p.b);
+  if (!ps.length) { toast("⚠ 置き場から音を取れませんでした（つながりを確かめて、もう一度）"); return 0; }
+  if (ps.length < ls.length) toast(`⚠ ${ls.length - ps.length} つの音を取れませんでした`);
+  if (c.state !== "running") { toast("⚠ 音を鳴らせませんでした。もう一度 ▶ を"); return 0; }
   const out = ps.length > MIXN ? [{b: await mixDown(ps, c.sampleRate, 2, Math.ceil(spanOf(ps) * c.sampleRate)), g: 1, o: 0}] : ps;
   const t0 = c.currentTime + .15;
   live = new Map();
