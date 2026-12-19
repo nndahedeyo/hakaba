@@ -1,174 +1,182 @@
-// はかばを、まねの中継・まねの置き場・まねのマイクで確かめる（本物の中継・置き場・外のサイトには何も送らない）
-// 使い方: node tests/hakaba.e2e.js（P=test/ がテスト版。既定はテスト版）
-const http = require("http"), fs = require("fs"), path = require("path"), zlib = require("zlib"), crypto = require("crypto");
+// はかば（テスト版）を、まねの中継・まねの置き場・まねの部屋（スピーカーの遅れ・部屋の響き・マイクの遅れ）で、はじめから確かめる
+// ＋ 置く（録る・写真・動画・リンク・文）→ ⊕ 重ねる（重ねたものが新しいひとつ）→ 重なりを止めて流す → 共有リンク → ♡ → 深い重なりは前の音を1本に
+// 使い方: node tests/hakaba.e2e.js。本物の中継・置き場には何も送らない
+const http = require("http"), fs = require("fs"), path = require("path"), crypto = require("crypto");
 const {chromium} = require("playwright");
-const ROOT = path.resolve(__dirname, ".."), P = process.env.P || "test/", NS = P === "test/" ? "hakaba-test" : "hakaba";
+const ROOT = path.resolve(__dirname, "..");
 let bad = 0; const check = (l, c, x) => { if (!c) bad++; console.log((c ? "OK  " : "NG  ") + l + (x != null && x !== "" ? "（" + x + "）" : "")); };
 const sleep = ms => new Promise(r => setTimeout(r, ms));
-async function until(fn, ms = 10000) { const t = Date.now(); while (Date.now() - t < ms) { try { if (await fn()) return true; } catch (e) {} await sleep(150); } return false; }
-// まねの中継
-const store = [], subs = new Set(); let realSockets = 0, outside = [];
-const match = (f, e) => (!f.kinds || f.kinds.includes(e.kind)) && (!f.until || e.created_at <= f.until) && Object.keys(f).filter(k => k[0] === "#").every(k => (e.tags || []).some(t => t[0] === k.slice(1) && f[k].includes(t[1])));
-function relay(ws) {
-  if (!/^wss:\/\/(relay\.damus\.io|nos\.lol|relay\.primal\.net)\/?$/.test(ws.url())) realSockets++;
-  ws.onMessage(m => { const d = JSON.parse(m);
-    if (d[0] === "REQ") { const f = d[2]; for (const e of store.filter(e => match(f, e)).sort((a, b) => b.created_at - a.created_at).slice(0, f.limit || 500)) ws.send(JSON.stringify(["EVENT", d[1], e])); ws.send(JSON.stringify(["EOSE", d[1]])); subs.add({ws, id: d[1], f}); }
-    if (d[0] === "CLOSE") for (const s of [...subs]) if (s.ws === ws && s.id === d[1]) subs.delete(s);
-    if (d[0] === "EVENT") { const e = d[1]; if (!store.some(x => x.id === e.id)) { store.push(e); for (const s of subs) if (match(s.f, e)) try { s.ws.send(JSON.stringify(["EVENT", s.id, e])); } catch (x) {} } ws.send(JSON.stringify(["OK", e.id, true, ""])); } });
-}
-// まねの置き場（Blossom）：置いたものを指紋で返す。swap に入れた指紋は、わざと別の中身を返す（すり替えの試験）
-const blobs = new Map(), swap = new Set(); let uploads = 0; const auths = [];
+async function until(fn, ms = 15000) { const t = Date.now(); while (Date.now() - t < ms) { try { if (await fn()) return true; } catch (e) {} await sleep(100); } return false; }
+// 試しの音：和音とハイハット（いろいろな高さを含む、ふつうの曲に近い音）
+let seed = 7; const rnd = () => (seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648;
+function wav(sec, f0) { const sr = 48000, n = sr * sec, b = Buffer.alloc(44 + n * 2); b.write("RIFF", 0); b.writeUInt32LE(36 + n * 2, 4); b.write("WAVE", 8); b.write("fmt ", 12); b.writeUInt32LE(16, 16); b.writeUInt16LE(1, 20); b.writeUInt16LE(1, 22); b.writeUInt32LE(sr, 24); b.writeUInt32LE(sr * 2, 28); b.writeUInt16LE(2, 32); b.writeUInt16LE(16, 34); b.write("data", 36); b.writeUInt32LE(n * 2, 40);
+  const notes = [0, 3, 7, 5, 8, 2, 10, 4].map(k => f0 * 2 ** (k / 12));
+  for (let i = 0; i < n; i++) { const t = i / sr, j = Math.floor(t * 2) % notes.length, f = notes[j]; let v = 0; for (let h = 1; h <= 6; h++) v += Math.sin(2 * Math.PI * f * h * t) / h + Math.sin(2 * Math.PI * f * 1.5 * h * t) / (2 * h); v *= .12; const ph = (t * 4) % 1; if (ph < .04) v += (rnd() * 2 - 1) * .25 * (1 - ph / .04); b.writeInt16LE(Math.max(-32768, Math.min(32767, Math.round(v * 32767))), 44 + i * 2); }
+  return b; }
+fs.writeFileSync("/tmp/hk_base.wav", wav(8, 196));
+fs.writeFileSync("/tmp/hk_base.wav", wav(8, 196));
+const store = [], blobs = new Map(), gets = new Map(), swap = new Set(); let uploads = [], realSockets = 0;
 const CORS = {"access-control-allow-origin": "*", "access-control-allow-methods": "PUT,GET,HEAD", "access-control-allow-headers": "*"};
 async function blossom(route) {
   const q = route.request(), u = new URL(q.url()), h = q.headers();
   if (q.method() === "OPTIONS") return route.fulfill({status: 204, headers: CORS});
-  if (q.method() === "PUT" && u.pathname === "/upload") { const body = q.postDataBuffer(); const x = crypto.createHash("sha256").update(body).digest("hex"); blobs.set(x, {body, type: h["content-type"]}); uploads++; auths.push(h["authorization"] || ""); return route.fulfill({status: 200, contentType: "application/json", headers: CORS, body: JSON.stringify({url: `${u.origin}/${x}`, sha256: x})}); }
-  if (q.method() === "PUT" && u.pathname === "/mirror") return route.fulfill({status: 200, contentType: "application/json", headers: CORS, body: "{}"});
-  const x = u.pathname.slice(1, 65), b = blobs.get(x);
+  if (q.method() === "PUT" && u.pathname === "/upload") { const body = q.postDataBuffer(), x = crypto.createHash("sha256").update(body).digest("hex"); blobs.set(x, {body, type: h["content-type"]}); uploads.push({x, n: body.length, type: h["content-type"]}); return route.fulfill({status: 200, contentType: "application/json", headers: CORS, body: JSON.stringify({url: `${u.origin}/${x}`, sha256: x})}); }
+  if (q.method() === "PUT") return route.fulfill({status: 200, contentType: "application/json", headers: CORS, body: "{}"});
+  const x = u.pathname.slice(1, 65), b = blobs.get(x); gets.set(x, (gets.get(x) || 0) + 1);
   if (!b) return route.fulfill({status: 404, headers: CORS, body: ""});
-  return route.fulfill({status: 200, headers: {...CORS, "content-type": b.type || "application/octet-stream"}, body: swap.has(x) ? Buffer.concat([b.body, Buffer.alloc(64)]) : b.body});
+  return route.fulfill({status: 200, headers: {...CORS, "content-type": b.type || "application/octet-stream"}, body: swap.has(x) ? Buffer.from("すりかえ") : b.body});
 }
-// 試しの音（WAV・2秒）と画像
-function wav(freq, sec = 2) { const sr = 22050, n = sr * sec, buf = Buffer.alloc(44 + n * 2); buf.write("RIFF", 0); buf.writeUInt32LE(36 + n * 2, 4); buf.write("WAVE", 8); buf.write("fmt ", 12); buf.writeUInt32LE(16, 16); buf.writeUInt16LE(1, 20); buf.writeUInt16LE(1, 22); buf.writeUInt32LE(sr, 24); buf.writeUInt32LE(sr * 2, 28); buf.writeUInt16LE(2, 32); buf.writeUInt16LE(16, 34); buf.write("data", 36); buf.writeUInt32LE(n * 2, 40); for (let i = 0; i < n; i++) buf.writeInt16LE(Math.round(Math.sin(2 * Math.PI * freq * i / sr) * 8000), 44 + i * 2); return buf; }
-fs.writeFileSync("/tmp/hk_a.wav", wav(440)); fs.writeFileSync("/tmp/hk_b.wav", wav(660));
-function png(w, h, rgb) { const crc = b => { let c, t = []; for (let n = 0; n < 256; n++) { c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1; t[n] = c >>> 0; } let x = 0xffffffff; for (const v of b) x = t[(x ^ v) & 255] ^ (x >>> 8); return (x ^ 0xffffffff) >>> 0; };
-  const chunk = (ty, data) => { const l = Buffer.alloc(4); l.writeUInt32BE(data.length); const td = Buffer.concat([Buffer.from(ty), data]); const c = Buffer.alloc(4); c.writeUInt32BE(crc(td)); return Buffer.concat([l, td, c]); };
-  const raw = Buffer.alloc((w * 3 + 1) * h); for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const o = y * (w * 3 + 1) + 1 + x * 3; raw[o] = rgb[0]; raw[o + 1] = rgb[1]; raw[o + 2] = rgb[2]; }
-  const ih = Buffer.alloc(13); ih.writeUInt32BE(w, 0); ih.writeUInt32BE(h, 4); ih[8] = 8; ih[9] = 2;
-  return Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), chunk("IHDR", ih), chunk("IDAT", zlib.deflateSync(raw)), chunk("IEND", Buffer.alloc(0))]); }
-fs.writeFileSync("/tmp/hk_red.png", png(300, 300, [200, 40, 40]));
-
+const subs = new Set();
+function relay(ws) {
+  if (!/^wss:\/\/(relay\.damus\.io|nos\.lol|relay\.primal\.net)\/?$/.test(ws.url())) realSockets++;
+  ws.onMessage(m => { const d = JSON.parse(m);
+    if (d[0] === "REQ") { for (const e of store) ws.send(JSON.stringify(["EVENT", d[1], e])); ws.send(JSON.stringify(["EOSE", d[1]])); subs.add({ws, id: d[1]}); }
+    if (d[0] === "EVENT") { const e = d[1]; if (!store.some(x => x.id === e.id)) { store.push(e); for (const s of subs) try { s.ws.send(JSON.stringify(["EVENT", s.id, e])); } catch (x) {} } ws.send(JSON.stringify(["OK", e.id, true, ""])); } });
+}
+// まねの部屋：流した音（スピーカーの遅れ → 部屋の響き → 小さく）と、弾く人の音（聞こえた時刻に合わせて弾く）が、マイクの遅れのあとで入る
+const SIM = () => {
+  window.__T = 1;
+  const C0 = AudioNode.prototype.connect, S0 = AudioBufferSourceNode.prototype.start;
+  AudioNode.prototype.connect = function (d, ...a) { const r = C0.call(this, d, ...a); if (d instanceof AudioDestinationNode && this.context.__tap) C0.call(this, this.context.__tap); return r; };
+  AudioBufferSourceNode.prototype.start = function (w, ...a) { const c = this.context; if (c.__perf) { const f = c.__perf; c.__perf = null; f(w || c.currentTime); } return S0.call(this, w, ...a); };
+  let s = 11; const r = () => (s = (s * 1103515245 + 12345) % 2147483648) / 2147483648 * 2 - 1;
+  navigator.mediaDevices.getUserMedia = async () => {
+    const c = window.__hakaba.ac(), k = window.__simCfg, sr = c.sampleRate;
+    const tap = c.__tap = c.createGain(), spk = c.createDelay(1), room = c.createConvolver(), bg = c.createGain(), mix = c.createGain(), mic = c.createDelay(1), out = c.createMediaStreamDestination();
+    spk.delayTime.value = k.spk; mic.delayTime.value = k.mic; bg.gain.value = k.bleed; room.normalize = false;
+    const ir = c.createBuffer(1, Math.round(.15 * sr), sr), d = ir.getChannelData(0); d[0] = 1; d[Math.round(.003 * sr)] = .5; d[Math.round(.007 * sr)] = -.3; d[Math.round(.012 * sr)] = .25; for (let i = Math.round(.015 * sr); i < d.length; i++) d[i] += r() * .05 * Math.exp(-i / (.04 * sr)); room.buffer = ir;
+    C0.call(tap, spk); C0.call(spk, room); C0.call(room, bg); C0.call(bg, mix); C0.call(mix, mic); C0.call(mic, out);
+    const nz = c.createBuffer(1, sr, sr), nd = nz.getChannelData(0); for (let i = 0; i < sr; i++) nd[i] = r() * .002; const ns = c.createBufferSource(); ns.buffer = nz; ns.loop = true; C0.call(ns, mix); S0.call(ns);
+    c.__perf = w => { const pb = c.createBuffer(1, Math.round(6 * sr), sr), pd = pb.getChannelData(0); for (const t of [.25, .75, 1.25, 1.75, 3.25, 3.75, 4.25, 4.75]) for (let i = 0; i < .03 * sr; i++) pd[Math.round(t * sr) + i] = r() * .5; const p = c.createBufferSource(); p.buffer = pb; C0.call(p, mix); S0.call(p, w + k.spk + (k.late || 0)); };
+    if (k.solo) c.__perf(c.currentTime + .3);
+    return out.stream;
+  };
+};
+// 録った音の中で、弾く人の最初の音がどこにあるか（秒）と、ある区間の大きさ（dB）
+const MEAS = () => { window.__onset = (x, sr, from = .15) => { for (let i = Math.round(from * sr); i < x.length; i++) if (Math.abs(x[i]) > .2) return i / sr; return -1; };
+  window.__db = (x, sr, a, b) => { let e = 0; for (let i = Math.round(a * sr); i < Math.round(b * sr); i++) e += x[i] * x[i]; return 10 * Math.log10(e / ((b - a) * sr) + 1e-20); }; };
 (async () => {
   const srv = http.createServer((q, r) => { const f = path.join(ROOT, q.url.split("?")[0].replace(/\/$/, "/index.html")); if (!fs.existsSync(f)) { r.writeHead(404); return r.end(); } r.writeHead(200, {"content-type": f.endsWith(".js") ? "text/javascript" : "text/html; charset=utf-8"}); r.end(fs.readFileSync(f)); }).listen(0);
-  const U = "http://127.0.0.1:" + srv.address().port + "/" + P;
-  const b = await chromium.launch({args: ["--use-fake-ui-for-media-stream", "--use-fake-device-for-media-stream", "--autoplay-policy=no-user-gesture-required"]}), errs = [];
-  async function dev(name, first) {
-    const c = await b.newContext({viewport: {width: 390, height: 820}, permissions: ["microphone"]}); await c.routeWebSocket(/.*/, relay);
-    await c.route(/^https:\/\/blossom\.(primal\.net|nostr\.build)\//, blossom);
+  const U = "http://127.0.0.1:" + srv.address().port + "/test/";
+  const b = await chromium.launch({args: ["--autoplay-policy=no-user-gesture-required"]}), errs = [], outside = [];
+  async function dev(name, first, hash = "") {
+    const c = await b.newContext({viewport: {width: 390, height: 820}, acceptDownloads: true}); await c.grantPermissions(["clipboard-read", "clipboard-write"]);
+    await c.routeWebSocket(/.*/, relay); await c.route(/^https:\/\/blossom\.(primal\.net|nostr\.build)\//, blossom);
     await c.route(/^https?:\/\/(?!127\.0\.0\.1|blossom\.)/, r => { outside.push(name + " " + r.request().url()); r.fulfill({status: 404, body: ""}); });
-    const p = await c.newPage(); p.name = name; p.on("pageerror", e => errs.push(name + ": " + e.message)); await p.goto(U); await p.waitForFunction(() => window.__hakaba && window.__hakaba.net.up === 3);
-    if (!first && await p.isVisible('[data-act="first"]')) await p.click('[data-act="first"]'); return p;
+    await c.addInitScript(SIM); await c.addInitScript(MEAS); if (!first) await c.addInitScript(() => { try { localStorage.setItem("hakaba-test.seen", "1"); } catch (e) {} });
+    const p = await c.newPage(); p.on("pageerror", e => errs.push(name + ": " + e.message)); await p.goto(U + hash); await p.waitForFunction(() => window.__hakaba && window.__hakaba.net.up === 3); return p;
   }
-  const idOf = (p, w) => p.evaluate(w => { for (const it of window.__hakaba.items.values()) if (it.word === w) return it.id; return null; }, w);
-  const g = (p, id) => p.evaluate(id => { window.__hakaba.grow(); return window.__hakaba.G().get(id); }, id);
-  const open = async (p, id) => { if (await p.isVisible("#sheet")) await p.click('[data-act="close"]'); await p.evaluate(() => window.__hakaba.draw()); await p.click(`#list [data-open="${id}"]`); await p.waitForSelector("#sheet:not([hidden])"); };
+  const H = (p, f, a) => p.evaluate(f, a);
+  const row = async (p, id) => { while (await p.isVisible("#sheet")) await p.click('[data-act="close"]'); await H(p, () => window.__hakaba.draw()); await p.click(`#list [data-open="${id}"]`); await p.waitForSelector("#sheet:not([hidden])"); };
+  const newest = p => H(p, () => [...window.__hakaba.items.values()].sort((a, b) => b.at - a.at || 0).map(i => i.id));
   const A = await dev("A", true);
-  check("はじめて開くと注意が出る（18歳未満・権利・消せない・公開をやめることがある）", /18歳未満/.test(await A.textContent("#sheet")) && /自分で作ったもの/.test(await A.textContent("#sheet")) && /消せません/.test(await A.textContent("#sheet")) && /公開をやめることがあります/.test(await A.textContent("#sheet")));
+  check("はじめて開くと注意が出る（18歳未満・権利・消せない・公開をやめることがある）", /18歳未満/.test(await A.textContent("#sheet")) && /消せません/.test(await A.textContent("#sheet")) && /公開をやめることがあります/.test(await A.textContent("#sheet")));
+  check("ボタンは絵だけ（読み上げ用の名前はある）", await H(A, () => [...document.querySelectorAll("button.ib, .fab")].every(b => b.getAttribute("aria-label") && b.textContent.trim().length <= 2)));
   await A.click('[data-act="first"]');
-  // 埋める（音のファイルつき）
-  await A.click('[data-act="bury"]'); await A.click('[data-act="save"]');
-  check("種類やひとことがないと埋められない", /種類を選んでください/.test(await A.textContent("#toast")));
-  await A.click('[data-kind="music"]'); await A.fill("#fw", "サビだけできた夏の曲");
-  await A.setInputFiles("#fa", "/tmp/hk_a.wav"); await A.waitForSelector("#fsnd:not([hidden])"); await A.setInputFiles("#ff", "/tmp/hk_red.png"); await A.waitForSelector("#fimg:not([hidden])");
-  await A.click('[data-act="save"]'); await A.waitForSelector("#sheet", {state: "hidden"});
-  const a1 = await idOf(A, "サビだけできた夏の曲");
-  check("埋めると、一覧に小さなアイコンと1行で並ぶ（種類・日付・音の長さ）", !!a1 && await A.evaluate(id => { const r = document.querySelector(`#list [data-open="${id}"]`); return !!r && r.querySelector(".ic").getBoundingClientRect().width <= 44 && /音・\d{4}\.\d+\.\d+・♪0:02/.test(r.textContent); }, a1));
-  check("音は置き場に置き、記録には指紋を刻む（置き場への許可は、この端末のかぎの署名）", await A.evaluate(id => { const s = window.__hakaba.items.get(id).snd; return !!s && /^[0-9a-f]{64}$/.test(s.x) && s.u.includes(s.x) && s.d === 2; }, a1) && uploads === 1 && /^Nostr /.test(auths[0]));
-  // 重ねる：ひとこと（チャットの層）
-  const B = await dev("B"); await until(() => B.evaluate(id => window.__hakaba.items.has(id), a1)); await open(B, a1);
-  await B.fill("#cw", "いい曲。ベースを入れたい"); await B.click('[data-act="layer"]');
-  check("ひとことを重ねると、そのもののトラックに並ぶ（チャットの層）", await until(() => A.evaluate(id => window.__hakaba.layersOf(id).some(l => l.word === "いい曲。ベースを入れたい"), a1)));
-  await open(A, a1);
-  check("重ねたものは一覧には出さず、もとの「重なり」の数になる", await A.evaluate(id => { const r = document.querySelector(`#list [data-open="${id}"]`); return /重なり 1/.test(r.textContent) && document.querySelectorAll("#list .row").length === 1; }, a1) && /いい曲。ベースを入れたい/.test(await A.textContent("#sheet .tracks")));
+  // 1) ＋ → 録る（何も流していないので、ずらさない）→ 切る・響き → 送る
+  await A.click('[data-act="new"]'); await A.click('[data-act="mode"][data-m="mic"]');
+  await H(A, () => window.__simCfg = {spk: .02, mic: .01, bleed: 0, solo: 1});
+  await A.click('[data-act="rec"]'); check("録っているあいだ、時間とメーターが出る", await until(() => H(A, () => !!document.getElementById("mtr") && parseFloat(document.querySelector("#mtr i").style.width) > 0)));
+  await sleep(2500); await A.click('[data-act="recstop"]'); await until(() => H(A, () => !!document.getElementById("wave")));
+  check("止めると、波の形と ⟦ ⟧（頭と終わりを切る）が出る。何も流していないので、ずらさない", await H(A, () => window.__lastTake.how === "なし" && !!document.getElementById("ta") && !!document.getElementById("tb")));
+  await A.$eval("#ta", el => { el.value = .1; el.dispatchEvent(new Event("input", {bubbles: true})); }); await A.click('[data-act="rv"]');
+  check("響きを入れられる", await H(A, () => window.__hakaba.draft().snd.rv === true && document.querySelector('[data-act="rv"]').getAttribute("aria-pressed") === "true"));
+  await A.click('[data-act="pdraft"]'); check("▶ で聞ける", await until(() => H(A, () => window.__lastPlay && window.__lastPlay.n === 1)));
+  await A.fill("#dw", "ためしの声"); await A.click('[data-act="post"]');
+  await until(() => H(A, () => { const v = document.getElementById("sheet").dataset.view; return v && window.__hakaba.items.get(v).word === "ためしの声"; }));
+  const v1 = (await newest(A))[0];
+  check("送ると、そのものが開く（音は Opus で、頭を切った分だけあとから鳴る）", uploads.length === 1 && uploads[0].type === "audio/webm" && await H(A, id => { const it = window.__hakaba.items.get(id); return it.t === "snd" && it.snd.o >= 100; }, v1));
   await A.click('[data-act="close"]');
-  // 重ねる：録音（もとを流しながら録る）
-  await open(B, a1);
-  await B.click('[data-act="rec"]');
-  check("録音を押すと、もとの音を流しながら録る", await until(() => B.evaluate(() => window.__lastPlay && window.__lastPlay.n === 1)) && await until(async () => /録音中/.test(await B.textContent("#cmp"))), JSON.stringify(await B.evaluate(() => window.__lastPlay)) + " " + await B.textContent("#cmp"));
-  await sleep(1500); await B.click('[data-act="recstop"]');
-  check("止めると、録音が重ねる欄に入る（送るまで外には出さない）", await until(() => B.evaluate(() => /♪ 録音 0:0[1-3]/.test(document.getElementById("cmp").textContent))) && uploads === 1);
-  await B.fill("#cw", "ベース"); await B.click('[data-act="layer"]');
-  const lb = await until(() => A.evaluate(id => window.__hakaba.layersOf(id).some(l => l.snd && l.word === "ベース"), a1)) && await A.evaluate(id => window.__hakaba.layersOf(id).find(l => l.snd).id, a1);
-  check("録音を重ねると、置き場に置いて、ほかの端末にも届く", !!lb && uploads === 2);
-  // 音のファイルも重ねられる
-  const C = await dev("C"); await until(() => C.evaluate(id => window.__hakaba.layersOf(id).length === 2, a1)); await open(C, a1);
-  await C.setInputFiles("#ca", "/tmp/hk_b.wav"); await until(() => C.evaluate(() => /♪ 録音 0:02/.test(document.getElementById("cmp").textContent)));
-  await C.fill("#cw", "上のメロディー"); await C.click('[data-act="layer"]');
-  const lc = await until(() => C.evaluate(id => window.__hakaba.layersOf(id).filter(l => l.snd).length === 2, a1)) && await C.evaluate(id => window.__hakaba.layersOf(id).find(l => l.word === "上のメロディー").id, a1);
-  check("音のファイルも重ねられる", !!lc);
-  // 聞く人が選ぶ：音のトラックは、はじめから ● が入っている。ひとことのトラックは入っていない
-  await open(C, a1);
-  const t0 = await idOf(C, "いい曲。ベースを入れたい");
-  check("音のトラックは、はじめから ● で入っている（ひとことは入っていない）", await C.evaluate(([a, b2, c2, t]) => { const on = x => document.querySelector(`[data-act="tog"][data-id="${x}"]`).getAttribute("aria-pressed") === "true"; return on(a) && on(b2) && on(c2) && !on(t); }, [a1, lb, lc, t0]));
-  await C.click('[data-act="playsel"]');
-  check("▶ 流すと、● の音が同じ時刻から重なる（3つ）", await until(() => C.evaluate(() => window.__lastPlay && window.__lastPlay.n === 3)));
-  // ミキサー：音量・左右
-  await C.click(`[data-act="fx"][data-id="${lb}"]`); await C.$eval(`[data-mx="g"][data-id="${lb}"]`, el => { el.value = 60; el.dispatchEvent(new Event("input", {bubbles: true})); });
-  await C.click(`[data-act="fx"][data-id="${lc}"]`); await C.$eval(`[data-mx="g"][data-id="${lc}"]`, el => { el.value = 30; el.dispatchEvent(new Event("input", {bubbles: true})); }); await C.$eval(`[data-mx="p"][data-id="${lc}"]`, el => { el.value = -50; el.dispatchEvent(new Event("input", {bubbles: true})); });
-  check("調整に、変えた音量と左右が出る", /音量 30%・左 50/.test(await C.textContent(`[data-act="fx"][data-id="${lc}"]`)));
-  await C.click('[data-act="playsel"]');
-  check("流すと、音量と左右のとおりに重なる", await until(() => C.evaluate(() => JSON.stringify(window.__lastPlay.gains.slice().sort()) === JSON.stringify([0.3, 0.6, 1]) && window.__lastPlay.pans.includes(-0.5))));
-  await C.click(`[data-act="tog"][data-id="${t0}"]`);
-  check("ひとことのトラックも ● で入れられる", await C.evaluate(t => document.querySelector(`[data-act="tog"][data-id="${t}"]`).getAttribute("aria-pressed") === "true", t0));
-  check("ミキサーはこの端末だけ（送っていない）", uploads === 3 && !store.some(e => /"mx"|"g":0.6/.test(e.content)));
-  // 書き出す
-  await C.click('[data-act="export"]');
-  check("書き出す画面に、入れるトラックの数が出て、種類はもとと同じものが選ばれている", /● のトラック 4 本（音 3）/.test(await C.textContent("#sheet")) && await C.evaluate(() => document.querySelector('[data-kind="music"]').getAttribute("aria-pressed") === "true"));
-  await C.fill("#fw", "夏の曲（3人で）"); await C.click('[data-act="save"]'); await C.waitForSelector("#sheet", {state: "hidden", timeout: 30000});
-  const m1 = await idOf(C, "夏の曲（3人で）");
-  check("書き出すと、音を1本にまとめて置く（大きさを -14 LUFS にそろえ、山は -1dB まで）", await C.evaluate(id => { const it = window.__hakaba.items.get(id), b = window.__lastBounce; return !!it.snd && Math.abs(b.L1 + 14) <= 1 && b.peak <= .892 && b.ch === 2; }, m1) && uploads === 4, JSON.stringify(await C.evaluate(() => window.__lastBounce)));
-  check("書き出したものに、元（4つ）と音量・左右が刻まれる", await C.evaluate(([m, a, b2, c2, t]) => { const it = window.__hakaba.items.get(m); return JSON.stringify(it.from.slice().sort()) === JSON.stringify([a, b2, c2, t].sort()) && it.mix.get(b2)[0] === .6 && it.mix.get(c2)[0] === .3 && it.mix.get(c2)[2] === -.5 && !it.mix.has(t); }, [m1, a1, lb, lc, t0]));
-  check("書き出したものには紋がつき、元に実がなる", await until(() => A.evaluate(([m, a]) => { window.__hakaba.draw(); const r = document.querySelector(`#list [data-open="${m}"] .crest`), ra = document.querySelector(`#list [data-open="${a}"]`); return !!r && !!ra && /実 1/.test(ra.textContent); }, [m1, a1])));
-  // 書き出したものは、1本の音で流れる（重くならない）。また重ねて、書き出せる
-  const D = await dev("D"); await until(() => D.evaluate(id => window.__hakaba.items.has(id), m1)); await open(D, m1);
-  await D.click('[data-act="playsel"]');
-  check("書き出したものを流すと、1本の音だけ取る（別の端末でも）", await until(() => D.evaluate(id => window.__lastPlay && window.__lastPlay.n === 1 && window.__lastPlay.xs[0] === window.__hakaba.items.get(id).snd.x, m1)));
-  await D.click('[data-act="export"]'); await D.click('[data-kind="game"]'); await D.fill("#fw", "夏の曲で遊ぶゲーム"); await D.click('[data-act="save"]'); await D.waitForSelector("#sheet", {state: "hidden", timeout: 30000});
-  const r1 = await idOf(D, "夏の曲で遊ぶゲーム");
-  check("書き出したものを、また書き出せる（元は1つ前・音は1本）", await D.evaluate(([r, m]) => { const h = window.__hakaba, it = h.items.get(r); return JSON.stringify(h.srcsOf(it).map(x => x.id)) === JSON.stringify([m]) && h.leaves(it).length === 1; }, [r1, m1]));
-  // ほかのものを重ねる（◎）
-  await open(D, r1); await D.click('[data-act="pickref"]'); await D.fill("#rq", "サビ");
-  await D.click(`[data-act="ref"][data-id="${a1}"]`); await D.fill("#cw", "元の曲も入れておく"); await D.click('[data-act="layer"]');
-  const rf = await until(() => D.evaluate(([r, a]) => window.__hakaba.layersOf(r).some(l => l.ref === a), [r1, a1])) && await D.evaluate(r => window.__hakaba.layersOf(r).find(l => l.ref).id, r1);
-  check("◎ でほかのものを重ねると、音は置き直さずに、そのものの音がトラックになる", !!rf && uploads === 5 && await D.evaluate(() => /◎ サビだけできた夏の曲/.test(document.getElementById("sheet").textContent)));
-  await D.click('[data-act="playsel"]');
-  check("流すと、書き出した音と、重ねたほかのものの音が重なる", await until(() => D.evaluate(() => window.__lastPlay && window.__lastPlay.n === 2)));
-  check("重ねられたほかのものにも、実がなる", await until(() => A.evaluate(a => { window.__hakaba.draw(); return /実 2/.test(document.querySelector(`#list [data-open="${a}"]`).textContent); }, a1)));
-  await D.click('[data-act="close"]');
-  // お参りと還元
-  await open(A, m1); await A.click('[data-act="pray"]');
-  check("お参りは1人1回（押したら押せなくなる）", await until(() => A.isDisabled('[data-act="pray"]')));
-  await A.click('[data-act="close"]'); await open(C, m1);
-  check("自分が書き出したものには、お参りできない", await C.isDisabled('[data-act="pray"]'));
-  await C.click('[data-act="close"]');
-  check("書き出したものの育ちの半分が、元の4つに等しく還る（1/8 ずつ）", await until(async () => { const x = await g(A, lb); return x && Math.abs(x.inflow - 1 / 8) < 1e-9; }), JSON.stringify(await g(A, lb)));
-  check("重ねたものの育ちの半分は、土台に還る（3つの重なり → もと）", await until(async () => { const x = await g(A, a1); return x && Math.abs(x.inflow - (1 / 8 + 3 / 16)) < 1e-9; }), JSON.stringify(await g(A, a1)));
-  // すり替え
-  const sx = await A.evaluate(id => window.__hakaba.items.get(id).snd.x, lc); swap.add(sx);
-  const E = await dev("E"); await until(() => E.evaluate(id => window.__hakaba.items.has(id), m1)); await open(E, a1); await E.click('[data-act="playsel"]');
-  check("置き場で中身がすり替えられた音は、指紋が合わないので流さない（ほかの2つだけ流れる）", await until(() => E.evaluate(() => window.__lastPlay && window.__lastPlay.n === 2)));
-  swap.clear(); await E.click('[data-act="close"]');
-  const forged = await A.evaluate(async ns => { const ev = await Sig.signEvent({kind: 4150, tags: [["t", ns]], content: JSON.stringify({v: 2, kind: "text", word: "本物"})}, Sig.newKey()); ev.content = ev.content.replace("本物", "すり替え"); for (const w of window.__hakaba.net.ws) if (w && w.ok) w.send(JSON.stringify(["EVENT", ev])); return ev.id; }, NS);
-  await sleep(700);
-  check("署名と合わない（すり替えた）記録は出ない", !(await B.evaluate(id => window.__hakaba.items.has(id), forged)));
-  const early = await A.evaluate(async ([ns, base]) => { const ev = await Sig.signEvent({kind: 4150, created_at: Math.floor(Date.now() / 1000) - 7200, tags: [["t", ns], ["e", base]], content: JSON.stringify({v: 2, word: "時をさかのぼる層", on: base})}, Sig.newKey()); for (const w of window.__hakaba.net.ws) if (w && w.ok) w.send(JSON.stringify(["EVENT", ev])); return ev.id; }, [NS, m1]);
-  await sleep(700);
-  check("土台より前の日付で重ねた記録は、重なりにしない（同じ秒はよい）", await until(() => B.evaluate(id => window.__hakaba.items.has(id), early)) && await B.evaluate(([e, m]) => !window.__hakaba.layersOf(m).some(l => l.id === e), [early, m1]));
-  // さがす
-  await A.fill("#q", "ゲーム"); await sleep(400);
-  check("さがすと、言葉を含むものだけが並ぶ", await A.evaluate(() => [...document.querySelectorAll("#list .row .t")].map(t => t.textContent).join("|") === "夏の曲で遊ぶゲーム"));
-  await A.fill("#q", "ベースを入れたい"); await sleep(400);
-  check("重ねたひとことでも、さがせる", await A.evaluate(() => /サビだけできた夏の曲/.test(document.getElementById("list").textContent)));
-  await A.fill("#q", ""); await sleep(300);
-  // かくす
-  await open(B, a1); await B.click('[data-act="hide"]'); await B.click('[data-act="close"]');
-  check("✕ かくすと、自分の一覧でぼける", await B.evaluate(id => document.querySelector(`#list [data-open="${id}"]`).classList.contains("hid"), a1));
-  // テスト版だけ：試しのもの
-  if (P === "test/") {
-    const F = await dev("F"); const n0 = await F.evaluate(() => window.__hakaba.items.size);
-    await F.click('[data-act="seed"]');
-    check("試しのものを入れると、埋めた・重ねた（文と音）・まとめた形（前の形）が入る", await until(() => F.evaluate(n0 => { const h = window.__hakaba, its = [...h.items.values()]; const mx = its.find(x => x.word === "夏の曲（3人で）" && x.v === 2); return h.items.size >= n0 + 11 && !!mx && h.leaves(mx).length === 3 && its.some(x => x.word === "リズムに乗って家計簿をつけるゲーム" && h.srcsOf(x).length === 3); }, n0), 25000));
-    const n1 = await F.evaluate(() => window.__hakaba.items.size);
-    await F.click('[data-act="seed"]');
-    const dbg2 = () => F.evaluate(n1 => { const h = window.__hakaba, its = [...h.items.values()]; const r = its.find(x => x.word === "雨と口笛"); const t = its.find(x => x.word === "雨の日に色が変わって、口笛が鳴る時計"); return JSON.stringify({n: h.items.size - n1, r: r && h.leaves(r).length, t: t && h.leaves(t).map(l => l.g)}); }, n1);
-    check("2回目を押すと、もう1組（絵・すごろく・閃き・ピアノと口笛など）が入る", await until(() => F.evaluate(n1 => { const h = window.__hakaba, its = [...h.items.values()]; const r = its.find(x => x.word === "雨と口笛"); const t = its.find(x => x.word === "雨の日に色が変わって、口笛が鳴る時計"); return h.items.size >= n1 + 19 && !!r && h.leaves(r).length === 2 && !!t && JSON.stringify(h.leaves(t).map(l => l.g).sort()) === JSON.stringify([0.3, 0.5]); }, n1), 25000), await dbg2());
-    await F.click('[data-act="seed"]');
-    check("3回目は、二重には入れない", /もう全部入れてあります/.test(await F.textContent("#toast")));
-  }
-  const leaked = outside.filter(u => !/example\.com|youtube-nocookie\.com/.test(u));
-  check("置き場のほかに、外のサイトには何も読み込まない", leaked.length === 0, leaked.slice(0, 3).join(" "));
-  check("記録は、このアプリの目印のついたものだけ", store.every(e => (e.tags || []).some(t => t[0] === "t" && t[1] === NS)));
+  // 2) 音のファイルを置く（土台の曲）
+  await A.click('[data-act="new"]'); await A.click('[data-act="mode"][data-m="mic"]'); await A.setInputFiles("#fa", "/tmp/hk_base.wav"); await until(() => H(A, () => /♪ 0:08/.test(document.getElementById("rec").textContent)));
+  await A.fill("#dw", "ためしの曲"); await A.click('[data-act="post"]'); await until(() => H(A, () => [...window.__hakaba.items.values()].some(i => i.word === "ためしの曲")));
+  const a1 = await H(A, () => [...window.__hakaba.items.values()].find(i => i.word === "ためしの曲").id);
+  // 3) 共有リンク → 別の人が開いて、流しながら重ねて録る（スピーカーで）
+  await A.click('[data-act="share"]');
+  const link = await A.evaluate(() => navigator.clipboard.readText());
+  check("⤴ 共有で、そのものへのリンクが写る", link.endsWith("#" + a1), link);
+  const B = await dev("B", false, "#" + a1);
+  check("共有リンクを開くと、そのものが開く", await until(() => H(B, id => document.getElementById("sheet").dataset.view === id, a1)));
+  await B.click('[data-act="add"]'); await B.click('[data-act="mode"][data-m="mic"]');
+  await B.$eval("#bal", el => { el.value = 70; el.dispatchEvent(new Event("input", {bubbles: true})); });
+  await H(B, () => window.__simCfg = {spk: .03, mic: .015, bleed: .4});
+  await B.click('[data-act="rec"]'); await until(() => H(B, () => !!window.__lastPlay)); await sleep(6000); await B.click('[data-act="recstop"]');
+  await until(() => H(B, () => !!document.getElementById("wave")));
+  const r = await H(B, () => { const d = window.__hakaba.draft().snd, T = window.__lastTake; return {how: T.how, on: __onset(d.pcm, d.sr), cut: __db(T.raw, d.sr, 2.0, 3.0) - __db(d.pcm, d.sr, 2.0, 3.0)}; });
+  check("流しながら録ると、始まりを合わせ（1ms 以内）、流した音を差し引く（前の音を6割にしたとき 10dB 以上）", r.how === "聞こえた音" && Math.abs(r.on - .25) <= .001 && r.cut >= 10, JSON.stringify(r));
+  check("前の音の大きさを下げて録れる（つまみが 70 なら前の音は 6 割）", await H(B, () => window.__lastPlay.gains[0] === .6));
+  await B.fill("#dw", "ハモりを重ねた"); await B.click('[data-act="post"]');
+  await until(() => H(B, () => [...window.__hakaba.items.values()].some(i => i.word === "ハモりを重ねた")));
+  const lb = await H(B, () => [...window.__hakaba.items.values()].find(i => i.word === "ハモりを重ねた").id);
+  check("重ねたものが、新しいひとつになる（重ねた先・大きさが残る）", await H(B, ([l, a]) => { const it = window.__hakaba.items.get(l); return it.on === a && it.pg === .6 && it.g === 1 && document.getElementById("sheet").dataset.view === l; }, [lb, a1]));
+  check("一覧にも並び、重なりの数が出る", await until(() => H(A, l => { window.__hakaba.draw(); const r = document.querySelector(`#list [data-open="${l}"]`); return !!r && /≡ 2/.test(r.textContent); }, lb)) && await H(A, a => /↳ 1/.test(document.querySelector(`#list [data-open="${a}"]`).textContent), a1));
+  await B.click('[data-act="play"]');
+  check("▶ で、前の曲と重ねたものが同じ時刻から鳴る", await until(() => H(B, () => window.__lastPlay && window.__lastPlay.n === 2 && JSON.stringify(window.__lastPlay.gains.slice().sort()) === JSON.stringify([.6, 1]))));
+  // 4) 見る人が重なりを止める → その形で写真を重ねる
+  const C = await dev("C"); await until(() => H(C, l => window.__hakaba.items.has(l), lb)); await row(C, lb);
+  await C.click(`.ch[data-act="mute"][data-id="${a1}"]`); await C.click('[data-act="play"]');
+  check("重なりの絵を押すと、その音を止めて流せる（自分の画面だけ）", await until(() => H(C, () => window.__lastPlay && window.__lastPlay.n === 1)) && store.every(e => !/mute/.test(e.content)));
+  await C.click('[data-act="add"]'); await C.click('[data-act="mode"][data-m="pic"]'); await C.setInputFiles("#fp", "/tmp/hk_pic.png"); await C.waitForSelector(".pv img");
+  await C.click('[data-act="post"]'); await until(() => H(C, () => [...window.__hakaba.items.values()].some(i => i.t === "pic")));
+  const pc = await H(C, () => [...window.__hakaba.items.values()].find(i => i.t === "pic").id);
+  check("写真を重ねると、写真は JPEG にして置き場へ、止めた重なりも記録に残る", uploads.some(u => u.type === "image/jpeg") && await H(C, ([p, a, l]) => { const it = window.__hakaba.items.get(p); return it.on === l && it.off.includes(a) && /^data:image\/jpeg/.test(it.img); }, [pc, a1, lb]));
+  check("写真は、指紋を確かめてから見せる", await until(() => H(C, () => /^blob:/.test((document.querySelector("#stage img") || {}).src || ""))));
+  await C.click('[data-act="play"]');
+  check("写真のものを流すと、止めた重なりは鳴らない（重ねたものだけ）", await until(() => H(C, () => window.__lastPlay && window.__lastPlay.n === 1 && window.__lastPlay.gains[0] === 1)));
+  // 5) 文・リンク・動画を重ねる
+  await C.click('[data-act="add"]'); await C.click('[data-act="mode"][data-m="txt"]'); await C.fill("#dw", "この曲で踊りたい"); await C.click('[data-act="post"]');
+  const tx = await until(() => H(C, () => [...window.__hakaba.items.values()].some(i => i.t === "txt"))) && await H(C, () => [...window.__hakaba.items.values()].find(i => i.t === "txt").id);
+  check("文を重ねると、文が大きく出て、前の写真の音も流せる", /この曲で踊りたい/.test(await C.textContent("#stage")) && await H(C, t => window.__hakaba.audioOf(window.__hakaba.items.get(t)).length === 1, tx));
+  await C.click('[data-act="add"]'); await C.click('[data-act="mode"][data-m="lnk"]'); await C.fill("#dl", "https://example.com/game/"); await C.click('[data-act="post"]');
+  await until(() => H(C, () => [...window.__hakaba.items.values()].some(i => i.t === "lnk")));
+  await C.click('[data-act="web"]');
+  check("アプリ・ゲームのリンクは、囲いの中で開く（記録に触れられない）", await H(C, () => { const f = document.querySelector("#stage iframe"); return !!f && f.getAttribute("sandbox") === "allow-scripts allow-forms allow-pointer-lock allow-popups"; }));
+  const lk = await H(C, () => [...window.__hakaba.items.values()].find(i => i.t === "lnk").id);
+  await C.click('[data-act="add"]'); await C.click('[data-act="mode"][data-m="vid"]'); await C.setInputFiles("#fv", "/tmp/hk_vid.webm"); await C.waitForSelector(".pv video");
+  await C.click('[data-act="post"]'); await until(() => H(C, () => [...window.__hakaba.items.values()].some(i => i.t === "vid")));
+  const vd = await H(C, () => [...window.__hakaba.items.values()].find(i => i.t === "vid").id);
+  check("動画を重ねると、はじめの絵と長さが記録に残る", await H(C, v => { const it = window.__hakaba.items.get(v); return /^data:image\/jpeg/.test(it.img) && Math.abs(it.vid.d - 2) < .2 && it.on; }, vd));
+  await C.click('[data-act="play"]');
+  check("動画の音も、前の音といっしょに鳴る（動画は指紋を確かめてから流す）", await until(() => H(C, () => window.__lastPlay && window.__lastPlay.n === 2 && /^blob:/.test(document.querySelector("#stage video").src))));
+  // 6) ♡ と育ち・かくす
+  await row(A, lb); await A.click('[data-act="heart"]');
+  check("♡ は1人1回", await until(() => A.isDisabled('[data-act="heart"]')));
+  check("重ねたものの育ちの半分が、重ねた先に還る", await until(() => H(A, a => window.__hakaba.grow(window.__hakaba.items.get(a)).inflow === .5, a1)));
+  await A.click('[data-act="hide"]');
+  check("かくすと、自分の一覧ではぼける", await H(A, l => document.querySelector(`#list [data-open="${l}"]`).classList.contains("hid"), lb));
+  // 7) ⤓ いま聞いている音を、大きさをそろえて保存（外には送らない）
+  const n0 = uploads.length; const [dl] = await Promise.all([A.waitForEvent("download", {timeout: 20000}), A.click('[data-act="save"]')]);
+  const bo = await H(A, () => window.__lastBounce);
+  check("⤓ で、大きさを -14 LUFS にそろえ、山を -1dB までにして、この端末に保存する（置き場には送らない）", /hakaba-.*\.webm$/.test(dl.suggestedFilename()) && Math.abs(bo.L1 + 14) <= 1 && bo.peak <= .892 && uploads.length === n0, JSON.stringify(bo));
+  // 8) 深い重なり：前の音が8本あると、1本にしてから重ねる（次からも軽い）
+  const xs = []; for (let i = 0; i < 9; i++) { const body = wav(2, 150 + i * 20), x = crypto.createHash("sha256").update(body).digest("hex"); blobs.set(x, {body, type: "audio/wav"}); xs.push(x); }
+  const deep = await H(A, async ({xs, a}) => { let on = a, at = window.__hakaba.items.get(a).at; for (const x of xs) { const ev = await Sig.signEvent({kind: 4150, created_at: ++at, tags: [["t", "hakaba-test"], ["e", on]], content: JSON.stringify({v: 4, t: "snd", word: "", on, snd: {u: "https://blossom.primal.net/" + x, x, m: ["https://blossom.primal.net"], d: 2}})}, Sig.newKey()); await window.__take(ev); on = ev.id; } window.__hakaba.draw(); return on; }, {xs, a: a1});
+  await row(A, deep);
+  check("深い重なりは、小さな絵を新しい30までにして並べる", await H(A, () => document.querySelectorAll(".stk .ch").length <= 30));
+  await A.click('[data-act="add"]'); await A.click('[data-act="mode"][data-m="mic"]'); await A.setInputFiles("#fa", "/tmp/hk_base.wav"); await until(() => H(A, () => /♪ 0:08/.test(document.getElementById("rec").textContent)));
+  await A.click('[data-act="post"]'); await until(() => H(A, d => window.__hakaba.kidsOf(d).length === 1, deep), 30000);
+  const fl = await H(A, d => { const h = window.__hakaba, k = h.kidsOf(d)[0]; return {flat: !!k.flat, n: h.audioOf(k).length}; }, deep);
+  check("前の音が8本以上なら、1本にして重ねる（流すときは2本だけ取る）", fl.flat && fl.n === 2, JSON.stringify(fl));
+  // 9) すり替え・にせの記録
+  const E = await dev("E"); await until(() => H(E, l => window.__hakaba.items.has(l), pc));
+  const px = await H(E, p => window.__hakaba.items.get(p).pic.x, pc); swap.add(px);
+  await row(E, pc); await sleep(1500);
+  check("すり替えられた写真は見せない（小さな絵のまま）", await H(E, () => /^data:/.test(document.querySelector("#stage img").src)));
+  const ax = await H(E, a => window.__hakaba.items.get(a).snd.x, a1); swap.add(ax); await row(E, lb); await E.click('[data-act="play"]');
+  check("すり替えられた音は流さない（ほかの重なりは流す）", await until(() => H(E, () => window.__lastPlay && window.__lastPlay.n === 1)));
+  const forged = await H(E, async a => { const ev = await Sig.signEvent({kind: 4150, created_at: Math.floor(Date.now() / 1000), tags: [["t", "hakaba-test"]], content: JSON.stringify({v: 4, t: "txt", word: "にせもの"})}, Sig.newKey()); ev.content = JSON.stringify({v: 4, t: "txt", word: "書きかえた"}); return window.__take(ev); }, a1);
+  check("書きかえた記録は入れない", forged === false);
+  const early = await H(E, async a => { const ev = await Sig.signEvent({kind: 4150, created_at: 1000, tags: [["t", "hakaba-test"], ["e", a]], content: JSON.stringify({v: 4, t: "txt", word: "前の日付", on: a})}, Sig.newKey()); await window.__take(ev); return window.__hakaba.kidsOf(a).some(k => k.word === "前の日付"); }, a1);
+  check("重ねた先より前の日付のものは、重なりとみなさない", early === false);
+  // 10) さがす・試しのもの
+  while (await E.isVisible("#sheet")) await E.click('[data-act="close"]'); await E.click('[data-act="find"]'); await E.fill("#q", "ハモり");
+  check("⌕ でさがせる", await until(() => H(E, () => document.querySelectorAll("#list .row").length === 1)));
+  const F = await dev("F"); const nf = await H(F, () => window.__hakaba.items.size); await F.click('[data-act="seed"]');
+  check("試しのものを入れると、音の重ね・写真・文・リンク・ラジオのリレーが入る", await until(() => H(F, n => { const h = window.__hakaba, its = [...h.items.values()]; const r3 = its.find(x => x.word === "3番目"), w = its.find(x => x.word === "ベースなしで、口笛を"); return h.items.size >= n + 12 && r3 && h.audioOf(r3).length === 3 && h.audioOf(r3)[2].o === 8000 && w && h.audioOf(w).length === 3; }, nf), 25000));
+  const out2 = outside.filter(u => !u.endsWith("https://example.com/game/"));
+  check("置き場のほかに、外のサイトには何も読み込まない（リンクを「ここで開く」と押したときだけ、そのページを開く）", out2.length === 0, out2.slice(0, 3).join(" "));
+  check("記録は、このアプリの目印のついたものだけ", store.every(e => (e.tags || []).some(t => t[0] === "t" && t[1] === "hakaba-test")));
   check("本物の中継へは0本", realSockets === 0);
   check("画面のエラーがない", errs.length === 0, errs.join(" / "));
-  await b.close(); srv.close(); console.log(bad ? "NG あり" : "すべて OK"); process.exitCode = bad ? 1 : 0;
+  await b.close(); srv.close(); console.log(bad ? `NG ${bad} 件` : "すべて OK"); process.exit(bad ? 1 : 0);
 })();

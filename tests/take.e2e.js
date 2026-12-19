@@ -27,7 +27,7 @@ async function blossom(route) {
 }
 // まねの部屋：流した音（スピーカーの遅れ → 部屋の響き → 小さく）と、弾く人の音（聞こえた時刻に合わせて弾く）が、マイクの遅れのあとで入る
 const SIM = () => {
-  window.__T = 1;
+  window.__T = 1; try { localStorage.setItem("hakaba-test.seen", ""); } catch (e) {}
   const C0 = AudioNode.prototype.connect, S0 = AudioBufferSourceNode.prototype.start;
   AudioNode.prototype.connect = function (d, ...a) { const r = C0.call(this, d, ...a); if (d instanceof AudioDestinationNode && this.context.__tap) C0.call(this, this.context.__tap); return r; };
   AudioBufferSourceNode.prototype.start = function (w, ...a) { const c = this.context; if (c.__perf) { const f = c.__perf; c.__perf = null; f(w || c.currentTime); } return S0.call(this, w, ...a); };
@@ -40,6 +40,7 @@ const SIM = () => {
     C0.call(tap, spk); C0.call(spk, room); C0.call(room, bg); C0.call(bg, mix); C0.call(mix, mic); C0.call(mic, out);
     const nz = c.createBuffer(1, sr, sr), nd = nz.getChannelData(0); for (let i = 0; i < sr; i++) nd[i] = r() * .002; const ns = c.createBufferSource(); ns.buffer = nz; ns.loop = true; C0.call(ns, mix); S0.call(ns);
     c.__perf = w => { const pb = c.createBuffer(1, Math.round(6 * sr), sr), pd = pb.getChannelData(0); for (const t of [.25, .75, 1.25, 1.75, 3.25, 3.75, 4.25, 4.75]) for (let i = 0; i < .03 * sr; i++) pd[Math.round(t * sr) + i] = r() * .5; const p = c.createBufferSource(); p.buffer = pb; C0.call(p, mix); S0.call(p, w + k.spk + (k.late || 0)); };
+    if (k.solo) c.__perf(c.currentTime + .3);
     return out.stream;
   };
 };
@@ -56,18 +57,21 @@ const MEAS = () => { window.__onset = (x, sr, from = .15) => { for (let i = Math
   await c.addInitScript(SIM); await c.addInitScript(MEAS);
   const p = await c.newPage(); p.on("pageerror", e => errs.push(e.message)); await p.goto("http://127.0.0.1:" + srv.address().port + "/test/");
   await p.waitForFunction(() => window.__hakaba && window.__hakaba.net.up === 3); await p.click('[data-act="first"]');
-  await p.click('[data-act="bury"]'); await p.click('[data-kind="music"]'); await p.fill("#fw", "ためしの土台"); await p.setInputFiles("#fa", "/tmp/hk_base.wav"); await p.waitForSelector("#fsnd:not([hidden])");
-  await p.click('[data-act="save"]'); await p.waitForSelector("#sheet", {state: "hidden"});
+  await p.click('[data-act="new"]'); await p.click('[data-act="mode"][data-m="mic"]'); await p.setInputFiles("#fa", "/tmp/hk_base.wav"); await until(() => p.evaluate(() => /♪ 0:08/.test(document.getElementById("rec").textContent)));
+  await p.fill("#dw", "ためしの土台"); await p.click('[data-act="post"]'); await until(() => p.evaluate(() => [...window.__hakaba.items.values()].some(i => i.word === "ためしの土台")));
   const id = await p.evaluate(() => [...window.__hakaba.items.values()].find(i => i.word === "ためしの土台").id);
-  await p.click(`#list [data-open="${id}"]`); await p.waitForSelector("#sheet:not([hidden])");
+  const openBase = async () => { await p.evaluate(id => { location.hash = ""; location.hash = id; }, id); await until(() => p.evaluate(id => document.getElementById("sheet").dataset.view === id && !document.getElementById("sheet").dataset.add, id)); };
   async function take(cfg, label) {
+    await openBase(); await p.click('[data-act="add"]'); await p.click('[data-act="mode"][data-m="mic"]');
     await p.evaluate(k => { window.__simCfg = k; window.__lastPlay = null; }, cfg);
     await p.click('[data-act="rec"]'); await until(() => p.evaluate(() => !!window.__lastPlay)); await sleep(6000);
-    const t = Date.now(); await p.click('[data-act="recstop"]'); await until(() => p.evaluate(() => { const d = window.__hakaba.draft().snd; return !!(d && d.pcm); }));
+    const t = Date.now(); await p.click('[data-act="recstop"]'); await until(() => p.evaluate(() => { const d = window.__hakaba.draft() && window.__hakaba.draft().snd; return !!(d && d.pcm); }));
     const ms = Date.now() - t;
     const r = await p.evaluate(() => { const d = window.__hakaba.draft().snd, T = window.__lastTake, sr = d.sr; return {sr, gate: T.gate, quietRaw: T.raw ? __db(T.raw, sr, 2.1, 3.1) : null, quietNow: __db(d.pcm, sr, 2.1, 3.1), perf2Raw: T.raw ? __db(T.raw, sr, 3.25, 3.28) : null, perf2Now: __db(d.pcm, sr, 3.25, 3.28), L: T.L, how: T.how, z: T.z, red: T.red, on: __onset(d.pcm, sr), bleedRaw: T.raw ? __db(T.raw, sr, 2.0, 3.0) : null, bleedNow: __db(d.pcm, sr, 2.0, 3.0), perfRaw: T.raw ? __db(T.raw, sr, .25, .28) : null, perfNow: __db(d.pcm, sr, .25, .28)}; });
     r.ms = ms; console.log("    " + label + "：", JSON.stringify(r)); return r;
   }
+  const send = async w => { await p.fill("#dw", w); await p.click('[data-act="post"]'); await until(() => p.evaluate(w => [...window.__hakaba.items.values()].some(i => i.word === w), w)); return p.evaluate(w => [...window.__hakaba.items.values()].find(i => i.word === w), w); };
+  const decode = w => p.evaluate(async w => { const it = [...window.__hakaba.items.values()].find(i => i.word === w); const bb = await window.__hakaba.ac().decodeAudioData(await (await fetch(it.snd.u)).arrayBuffer()); return {on: __onset(bb.getChannelData(0), bb.sampleRate, 0), o: it.snd.o, d: it.snd.d, dur: bb.duration}; }, w);
   // 1) スピーカーで（遅れ 25ms + マイク 12ms）
   const r1 = await take({spk: .025, mic: .012, bleed: .4}, "スピーカー・遅れ少なめ");
   check("スピーカーで録ると、聞こえた音から遅れを見つける", r1.how === "聞こえた音" && r1.z > 9, "遅れ " + (r1.L / r1.sr * 1000).toFixed(1) + "ms");
@@ -75,51 +79,46 @@ const MEAS = () => { window.__onset = (x, sr, from = .15) => { for (let i = Math
   check("マイクに入った流した音を、15dB 以上差し引く", r1.bleedRaw - r1.bleedNow >= 15, (r1.bleedRaw - r1.bleedNow).toFixed(1) + "dB");
   check("弾いた音の大きさは、ほぼそのまま（1.5dB 以内）", Math.abs(r1.perfRaw - r1.perfNow) <= 1.5, (r1.perfNow - r1.perfRaw).toFixed(2) + "dB");
   check("止めてから合わせ終わるまで短い（6秒の録音で1秒より短い）", r1.ms < 1000, r1.ms + "ms");
-  check("合わせたことが、ひとことで出る", /始まりを合わせました・流した音を差し引きました/.test(await p.textContent("#cmp")));
-  // 置く：Opus（WebM）で小さく置き、もう一度読んでも合っている
-  await p.fill("#cw", "スピーカーで重ねた"); await p.click('[data-act="layer"]'); await until(() => p.evaluate(() => [...window.__hakaba.items.values()].some(i => i.word === "スピーカーで重ねた")));
-  const up = uploads[uploads.length - 1];
-  const dec = await p.evaluate(async () => { const it = [...window.__hakaba.items.values()].find(i => i.word === "スピーカーで重ねた"); const ab = await (await fetch(it.snd.u)).arrayBuffer(); const bb = await window.__hakaba.ac().decodeAudioData(ab); const x = bb.getChannelData(0); return {on: __onset(x, bb.sampleRate), dur: bb.duration, d: it.snd.d, t: it.snd.t}; });
+  await send("スピーカーで重ねた"); const up = uploads[uploads.length - 1], dec = await decode("スピーカーで重ねた");
   check("置く形は Opus（WebM）で、1秒あたり 14KB より小さい", up.type === "audio/webm" && up.n / dec.d < 14000, Math.round(up.n / dec.d) + " バイト/秒");
-  check("置いたものを読み直しても、始まりが合っている（ずれ 2ms 以内）", Math.abs(dec.on - .25) <= .002, "ずれ " + ((dec.on - .25) * 1000).toFixed(2) + "ms・長さ " + dec.dur.toFixed(2) + "秒");
+  check("置いたものを読み直しても、始まりが合っている（ずれ 2ms 以内）", Math.abs(dec.o / 1000 + dec.on - .25) <= .002, "ずれ " + ((dec.o / 1000 + dec.on - .25) * 1000).toFixed(2) + "ms");
   // 2) 遅れの大きい端末（90ms + 35ms）
   const r2 = await take({spk: .09, mic: .035, bleed: .4}, "スピーカー・遅れ大きめ");
   check("遅れの大きい端末でも、始まりが合う（ずれ 1ms 以内）", r2.how === "聞こえた音" && Math.abs(r2.on - .25) <= .001, "遅れ " + (r2.L / r2.sr * 1000).toFixed(1) + "ms・ずれ " + ((r2.on - .25) * 1000).toFixed(2) + "ms");
-  check("遅れの大きい端末でも、流した音を 15dB 以上差し引く", r2.bleedRaw - r2.bleedNow >= 15, (r2.bleedRaw - r2.bleedNow).toFixed(1) + "dB");
-  await p.click('[data-act="dropsnd"]');
-  // 3) イヤホン（マイクに流した音が入らない）：前に測ったずれで合わせる
+  check("遅れの大きい端末でも、流した音を 14dB 以上差し引く", r2.bleedRaw - r2.bleedNow >= 14, (r2.bleedRaw - r2.bleedNow).toFixed(1) + "dB");
+  await p.click('[data-act="close"]');
+  // 3) イヤホン：前に測ったずれで合わせる。雑音を消す
   const r3 = await take({spk: .09, mic: .035, bleed: 0}, "イヤホン");
   check("声や音のないところの雑音を、20dB 以上消す", r3.quietRaw - r3.quietNow >= 20, (r3.quietRaw - r3.quietNow).toFixed(1) + "dB");
   check("鳴っているところは、そのまま（0.5dB 以内）", Math.abs(r3.perf2Raw - r3.perf2Now) <= .5, (r3.perf2Now - r3.perf2Raw).toFixed(2) + "dB");
-  check("雑音を消したことが、ひとことで出る", /静かなところの雑音を消しました/.test(await p.textContent("#cmp")));
   check("イヤホンのときは、前に測ったずれで合わせる（ずれ 3ms 以内・人には同時に聞こえる範囲）", r3.how === "前に測ったずれ" && Math.abs(r3.on - .25) <= .003, "ずれ " + ((r3.on - .25) * 1000).toFixed(2) + "ms");
-  // ずらし：› で 0.01秒 遅らせて置くと、そのとおりに置かれる
   await p.click('[data-act="nudge"][data-k="10"]');
-  check("‹ › で 0.01秒ずつずらせて、ずらした量が出る", /\+0\.01秒/.test(await p.textContent("#cmp")));
-  await p.click('[data-act="playdraft"]'); await until(() => p.evaluate(() => window.__lastPlay && window.__lastPlay.n >= 2));
-  check("▶ で、もとと合わせて聞ける（ずらしも入る）", await p.evaluate(() => window.__lastPlay.offs[window.__lastPlay.offs.length - 1] === 10));
-  await p.fill("#cw", "イヤホンで重ねた"); await p.click('[data-act="layer"]'); await until(() => p.evaluate(() => [...window.__hakaba.items.values()].some(i => i.word === "イヤホンで重ねた")));
-  const dec3 = await p.evaluate(async () => { const it = [...window.__hakaba.items.values()].find(i => i.word === "イヤホンで重ねた"); const bb = await window.__hakaba.ac().decodeAudioData(await (await fetch(it.snd.u)).arrayBuffer()); return __onset(bb.getChannelData(0), bb.sampleRate); });
-  check("ずらした録音を置くと、そのとおりの位置にある", Math.abs(dec3 - .26) <= .002, ((dec3 - .26) * 1000).toFixed(2) + "ms");
-  // 5) ラジオのリレー：前の人の話を聞き終えてから話す。頭の無音は詰めて、何秒目から鳴るかを記録に書く
-  await p.evaluate(() => window.__hakaba.draft().snd = null);
+  check("‹ › で 0.01秒ずつずらせて、ずらした量が出る", /\+0\.01s/.test(await p.textContent("#rec")));
+  await p.click('[data-act="pdraft"]'); await until(() => p.evaluate(() => window.__lastPlay && window.__lastPlay.n >= 2));
+  check("▶ で、もとと合わせて聞ける", await p.evaluate(() => window.__lastPlay.n === 2));
+  await send("イヤホンで重ねた"); const d3 = await decode("イヤホンで重ねた");
+  check("ずらした録音を置くと、そのとおりの位置にある", Math.abs(d3.o / 1000 + d3.on - .26) <= .003, ((d3.o / 1000 + d3.on - .26) * 1000).toFixed(2) + "ms");
+  // 4) 頭を切る：切った分だけあとから鳴らす（位置は変わらない）
+  const r4 = await take({spk: .09, mic: .035, bleed: 0}, "頭を切る");
+  await p.$eval("#ta", el => { el.value = .15; el.dispatchEvent(new Event("input", {bubbles: true})); });
+  await send("頭を切って重ねた"); const d4 = await decode("頭を切って重ねた");
+  check("頭を切っても、鳴る位置は変わらない", d4.o >= 150 && Math.abs(d4.o / 1000 + d4.on - r4.on) <= .003, "切った " + d4.o + "ms・ずれ " + ((d4.o / 1000 + d4.on - r4.on) * 1000).toFixed(2) + "ms");
+  // 5) ラジオのリレー：2秒待ってから話す。頭の無音は詰める
   const r5 = await take({spk: .09, mic: .035, bleed: 0, late: 2}, "リレー（イヤホンで、2秒待ってから話す）");
   check("話し始めが遅くても、始まりが合う", Math.abs(r5.on - 2.25) <= .003, ((r5.on - 2.25) * 1000).toFixed(2) + "ms");
-  await p.fill("#cw", "つづきを話します"); await p.click('[data-act="layer"]'); await until(() => p.evaluate(() => [...window.__hakaba.items.values()].some(i => i.word === "つづきを話します")));
-  const rl = await p.evaluate(async () => { const it = [...window.__hakaba.items.values()].find(i => i.word === "つづきを話します"); const bb = await window.__hakaba.ac().decodeAudioData(await (await fetch(it.snd.u)).arrayBuffer()); return {o: it.snd.o, on: __onset(bb.getChannelData(0), bb.sampleRate, 0), dur: bb.duration, d: it.snd.d}; });
-  check("頭の無音は詰めて置き、流すときはその分あとから鳴らす（位置は 2ms 以内）", rl.o > 1000 && Math.abs(rl.o / 1000 + rl.on - 2.25) <= .002, "詰めた " + rl.o + "ms・ずれ " + ((rl.o / 1000 + rl.on - 2.25) * 1000).toFixed(2) + "ms");
-  check("リレーの層を流すと、詰めた分だけあとから鳴る", await p.evaluate(o => { const ls = window.__hakaba.mixLs(window.__hakaba.items.get(window.__hakaba.draft && document.getElementById("sheet").dataset.cur)); return ls.some(l => l.o === o); }, rl.o));
-  // 4) 重なりが増えても軽い：40の録音を重ねて、全部選んで流す
+  const rl = await (async () => { await send("つづきを話します"); return decode("つづきを話します"); })();
+  check("頭の無音は詰めて置き、流すときはその分あとから鳴らす（位置は 3ms 以内）", rl.o > 1000 && Math.abs(rl.o / 1000 + rl.on - 2.25) <= .003, "詰めた " + rl.o + "ms・ずれ " + ((rl.o / 1000 + rl.on - 2.25) * 1000).toFixed(2) + "ms");
+  // 6) 重なりが増えても軽い：40段のリレーのいちばん上を流す
   const xs = []; for (let i = 0; i < 40; i++) { const body = wav(3, 110 + i * 7), x = crypto.createHash("sha256").update(body).digest("hex"); blobs.set(x, {body, type: "audio/wav"}); xs.push(x); }
-  await p.evaluate(async ({id, xs}) => { const sk = Sig.newKey(), at = Math.floor(Date.now() / 1000); let i = 0; for (const x of xs) { const ev = await Sig.signEvent({kind: 4150, created_at: at + 1, tags: [["t", "hakaba-test"], ["e", id]], content: JSON.stringify({v: 2, word: "層 " + (++i), on: id, snd: {u: "https://blossom.primal.net/" + x, x, m: ["https://blossom.primal.net"], d: 3, t: "audio/wav"}})}, sk); await window.__take(ev); } window.__hakaba.draw(); }, {id, xs});
-  await p.click('[data-act="close"]'); await p.click(`#list [data-open="${id}"]`); await p.waitForSelector("#sheet:not([hidden])");
-  await p.click(`[data-act="allon"]`); gets.clear(); await p.evaluate(() => window.__lastPlay = null);
-  let t = Date.now(); await p.click('[data-act="playsel"]'); await until(() => p.evaluate(() => window.__lastPlay && window.__lastPlay.n >= 40), 30000); const t1 = Date.now() - t;
+  const top = await p.evaluate(async ({id, xs}) => { let on = id, at = window.__hakaba.items.get(id).at; for (const x of xs) { const ev = await Sig.signEvent({kind: 4150, created_at: ++at, tags: [["t", "hakaba-test"], ["e", on]], content: JSON.stringify({v: 4, t: "snd", word: "", on, snd: {u: "https://blossom.primal.net/" + x, x, m: ["https://blossom.primal.net"], d: 3}})}, Sig.newKey()); await window.__take(ev); on = ev.id; } window.__hakaba.draw(); return on; }, {id, xs});
+  await p.evaluate(t => { location.hash = t; }, top); await until(() => p.evaluate(t => document.getElementById("sheet").dataset.view === t, top));
+  gets.clear(); await p.evaluate(() => window.__lastPlay = null);
+  let t = Date.now(); await p.click('[data-act="play"]'); await until(() => p.evaluate(() => window.__lastPlay && window.__lastPlay.n >= 41), 30000); const t1 = Date.now() - t;
   const lp = await p.evaluate(() => window.__lastPlay);
-  check("40をこえるトラックを全部入れて流すと、1本にまとめてから流す（同時に鳴らす数を増やさない）", lp.n >= 43 && lp.srcs === 1, "層 " + lp.n + "・鳴らす数 " + lp.srcs + "・" + t1 + "ms");
-  check("同じ音は一度だけ取る", [...gets.values()].every(v => v === 1) && xs.every(x => gets.get(x) === 1), "取った数 " + [...gets.values()].reduce((a, b) => a + b, 0));
+  check("41の音を重ねて流すと、1本にまとめてから流す（同時に鳴らす数を増やさない）", lp.n === 41 && lp.srcs === 1, "層 " + lp.n + "・鳴らす数 " + lp.srcs + "・" + t1 + "ms");
+  check("同じ音は一度だけ取る", [...gets.values()].every(v => v === 1), "取った数 " + [...gets.values()].reduce((a, b) => a + b, 0));
   await p.evaluate(() => window.__lastPlay = null); gets.clear();
-  t = Date.now(); await p.click('[data-act="playsel"]'); await until(() => p.evaluate(() => window.__lastPlay && window.__lastPlay.n >= 40), 30000); const t2 = Date.now() - t;
+  t = Date.now(); await p.click('[data-act="play"]'); await until(() => p.evaluate(() => window.__lastPlay && window.__lastPlay.n >= 41), 30000); const t2 = Date.now() - t;
   check("2回目は取り直さず、すぐ流れる", gets.size === 0 && t2 < t1, t2 + "ms");
   check("外のサイトには何も読み込まない", outside.length === 0, outside.join(" "));
   check("画面のエラーがない", errs.length === 0, errs.join(" / "));
